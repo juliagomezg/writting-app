@@ -7,10 +7,10 @@ const router = useRouter()
 const store = useProjectsStore()
 
 const showNew = ref(false)
-const form = ref({ title: '', description: '', genre: '' })
+const form = ref({ title: '', description: '', genre: '', wordGoal: '' })
 const saving = ref(false)
 const editingId = ref<string | null>(null)
-const editForm = ref({ title: '', description: '', genre: '' })
+const editForm = ref({ title: '', description: '', genre: '', wordGoal: '' })
 
 onMounted(() => store.fetchAll())
 
@@ -22,8 +22,9 @@ async function createProject() {
       title: form.value.title,
       description: form.value.description || undefined,
       genre: form.value.genre || undefined,
+      wordGoal: form.value.wordGoal ? parseInt(form.value.wordGoal) : undefined,
     })
-    form.value = { title: '', description: '', genre: '' }
+    form.value = { title: '', description: '', genre: '', wordGoal: '' }
     showNew.value = false
     router.push(`/project/${project.id}`)
   } finally {
@@ -31,9 +32,14 @@ async function createProject() {
   }
 }
 
-function startEdit(p: { id: string; title: string; description?: string; genre?: string }) {
+function startEdit(p: { id: string; title: string; description?: string; genre?: string; wordGoal?: number }) {
   editingId.value = p.id
-  editForm.value = { title: p.title, description: p.description ?? '', genre: p.genre ?? '' }
+  editForm.value = {
+    title: p.title,
+    description: p.description ?? '',
+    genre: p.genre ?? '',
+    wordGoal: p.wordGoal ? String(p.wordGoal) : '',
+  }
 }
 
 async function saveEdit() {
@@ -42,6 +48,7 @@ async function saveEdit() {
     title: editForm.value.title,
     description: editForm.value.description || undefined,
     genre: editForm.value.genre || undefined,
+    wordGoal: editForm.value.wordGoal ? parseInt(editForm.value.wordGoal) : undefined,
   })
   editingId.value = null
 }
@@ -118,6 +125,13 @@ const genres = ['Novela', 'Cuento', 'Poesía', 'Crónica', 'Ensayo', 'Guión', '
                 class="w-full border border-amber-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500 resize-none"
                 placeholder="Descripción"
               />
+              <input
+                v-model="editForm.wordGoal"
+                type="number"
+                min="1"
+                class="w-full border border-amber-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500"
+                placeholder="Meta de palabras (ej: 50000)"
+              />
               <div class="flex gap-2">
                 <button @click="saveEdit" class="flex-1 bg-amber-700 text-white text-sm py-1.5 rounded-lg hover:bg-amber-800 transition-colors">Guardar</button>
                 <button @click="editingId = null" class="flex-1 bg-stone-100 text-stone-600 text-sm py-1.5 rounded-lg hover:bg-stone-200 transition-colors">Cancelar</button>
@@ -135,7 +149,13 @@ const genres = ['Novela', 'Cuento', 'Poesía', 'Crónica', 'Ensayo', 'Guión', '
                 </div>
                 <h3 class="font-semibold text-stone-800 text-lg leading-tight mb-1">{{ p.title }}</h3>
                 <p v-if="p.description" class="text-stone-500 text-sm line-clamp-2">{{ p.description }}</p>
-                <p class="text-stone-400 text-xs mt-3">
+                <div v-if="p.wordGoal" class="mt-3">
+                  <div class="flex items-center justify-between text-xs text-stone-400 mb-1">
+                    <span>Meta</span>
+                    <span>{{ p.wordGoal.toLocaleString() }} palabras</span>
+                  </div>
+                </div>
+                <p class="text-stone-400 text-xs mt-2">
                   Actualizado {{ new Date(p.updatedAt).toLocaleDateString('es', { day: 'numeric', month: 'long' }) }}
                 </p>
               </div>
@@ -202,6 +222,16 @@ const genres = ['Novela', 'Cuento', 'Poesía', 'Crónica', 'Ensayo', 'Guión', '
                 rows="3"
                 class="w-full border border-stone-200 rounded-lg px-3 py-2.5 focus:outline-none focus:border-amber-500 resize-none transition-colors"
                 placeholder="¿De qué trata tu historia?"
+              />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-stone-600 mb-1">Meta de palabras <span class="text-stone-400 font-normal">(opcional)</span></label>
+              <input
+                v-model="form.wordGoal"
+                type="number"
+                min="1"
+                class="w-full border border-stone-200 rounded-lg px-3 py-2.5 focus:outline-none focus:border-amber-500 transition-colors"
+                placeholder="Ej: 50000 para una novela corta"
               />
             </div>
             <div class="flex gap-3 pt-2">

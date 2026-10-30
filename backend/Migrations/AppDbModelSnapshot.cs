@@ -97,6 +97,9 @@ namespace writing_app.Backend.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ImagePath")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -169,6 +172,9 @@ namespace writing_app.Backend.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("WordGoal")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 

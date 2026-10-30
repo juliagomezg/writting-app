@@ -7,6 +7,7 @@ export interface Project {
   title: string
   description?: string
   genre?: string
+  wordGoal?: number
   createdAt: string
   updatedAt: string
 }
@@ -24,13 +25,13 @@ export const useProjectsStore = defineStore('projects', () => {
     }
   }
 
-  async function create(data: { title: string; description?: string; genre?: string }) {
+  async function create(data: { title: string; description?: string; genre?: string; wordGoal?: number }) {
     const project = await projectsApi.create(data)
     projects.value.unshift(project)
     return project
   }
 
-  async function update(id: string, data: { title?: string; description?: string; genre?: string }) {
+  async function update(id: string, data: { title?: string; description?: string; genre?: string; wordGoal?: number }) {
     const updated = await projectsApi.update(id, data)
     const idx = projects.value.findIndex(p => p.id === id)
     if (idx !== -1) projects.value[idx] = updated

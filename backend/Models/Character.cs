@@ -9,6 +9,7 @@ public class Character
     public string? Description { get; set; }
     public string? Personality { get; set; }
     public string? Backstory { get; set; }
+    public string? ImagePath { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

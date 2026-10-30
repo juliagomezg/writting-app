@@ -4,6 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { projectsApi, notesApi, charactersApi, referencesApi, chaptersApi, audioApi } from '../services/api'
 import type { CharacterPayload, ReferencePayload } from '../services/api'
 
+function downloadExport(projectId: string) {
+  const a = document.createElement('a')
+  a.href = projectsApi.exportTxtUrl(projectId)
+  a.download = ''
+  a.click()
+}
+
 const route = useRoute()
 const router = useRouter()
 const projectId = computed(() => route.params.id as string)
@@ -36,6 +43,7 @@ const characters = ref<any[]>([])
 const showCharModal = ref(false)
 const editingChar = ref<any>(null)
 const charForm = ref<CharacterPayload & { name: string }>({ name: '', role: '', description: '', personality: '', backstory: '' })
+const uploadingCharImage = ref(false)
 
 // ── References ────────────────────────────────────────────
 const references = ref<any[]>([])
@@ -218,6 +226,22 @@ async function deleteChar(id: string) {
   await refreshStats()
 }
 
+async function onCharImageUpload(e: Event, charId: string) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  uploadingCharImage.value = true
+  try {
+    const updated = await charactersApi.uploadImage(charId, file)
+    const idx = characters.value.findIndex(c => c.id === charId)
+    if (idx !== -1) characters.value[idx] = updated
+    // Refresh the editing character to show new image
+    if (editingChar.value?.id === charId) editingChar.value = updated
+  } finally {
+    uploadingCharImage.value = false
+    ;(e.target as HTMLInputElement).value = ''
+  }
+}
+
 // ── References ────────────────────────────────────────────
 async function loadReferences() {
   references.value = await referencesApi.list(projectId.value)
@@ -305,9 +329,26 @@ const tabs = [
         <div v-if="project?.genre" class="text-xs text-stone-400">{{ project.genre }}</div>
       </div>
       <!-- Stats bar -->
-      <div v-if="stats" class="hidden sm:flex items-center gap-4 text-xs text-stone-400">
-        <span><strong class="text-stone-600">{{ stats.wordCount.toLocaleString() }}</strong> palabras</span>
-        <span><strong class="text-stone-600">{{ stats.chapters }}</strong> capítulos</span>
+      <div v-if="stats" class="hidden sm:flex items-center gap-4 text-xs text-stone-400 shrink-0">
+        <div v-if="project?.wordGoal" class="flex items-center gap-2">
+          <div class="w-28 h-1.5 bg-stone-200 rounded-full overflow-hidden">
+            <div
+              class="h-full rounded-full transition-all"
+              :class="stats.wordCount >= project.wordGoal ? 'bg-emerald-500' : 'bg-amber-500'"
+              :style="{ width: Math.min(100, (stats.wordCount / project.wordGoal) * 100) + '%' }"
+            />
+          </div>
+          <span>
+            <strong :class="stats.wordCount >= project.wordGoal ? 'text-emerald-600' : 'text-stone-600'">
+              {{ stats.wordCount.toLocaleString() }}
+            </strong>
+            / {{ project.wordGoal.toLocaleString() }}
+          </span>
+        </div>
+        <template v-else>
+          <span><strong class="text-stone-600">{{ stats.wordCount.toLocaleString() }}</strong> palabras</span>
+        </template>
+        <span><strong class="text-stone-600">{{ stats.chapters }}</strong> caps.</span>
         <span><strong class="text-stone-600">{{ stats.characters }}</strong> personajes</span>
       </div>
     </header>
@@ -336,15 +377,26 @@ const tabs = [
         <div class="w-60 bg-stone-800 flex flex-col shrink-0">
           <div class="p-4 border-b border-stone-700 flex items-center justify-between">
             <span class="text-stone-300 text-xs font-semibold uppercase tracking-wider">Capítulos</span>
-            <button
-              @click="showNewChapter = true"
-              class="text-amber-400 hover:text-amber-300 transition-colors"
-              title="Nuevo capítulo"
-            >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-              </svg>
-            </button>
+            <div class="flex items-center gap-2">
+              <button
+                @click="downloadExport(projectId)"
+                class="text-stone-500 hover:text-stone-300 transition-colors"
+                title="Exportar como .txt"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                </svg>
+              </button>
+              <button
+                @click="showNewChapter = true"
+                class="text-amber-400 hover:text-amber-300 transition-colors"
+                title="Nuevo capítulo"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                </svg>
+              </button>
+            </div>
           </div>
 
           <!-- New chapter input -->
@@ -507,8 +559,14 @@ const tabs = [
               class="bg-white rounded-xl border border-amber-100 shadow-sm overflow-hidden"
             >
               <div class="bg-gradient-to-br from-amber-50 to-amber-100 p-4 flex items-center gap-3">
-                <div class="w-10 h-10 rounded-full bg-amber-700 flex items-center justify-center text-white font-bold text-lg">
-                  {{ c.name[0]?.toUpperCase() }}
+                <div class="w-12 h-12 rounded-full overflow-hidden shrink-0 bg-amber-700 flex items-center justify-center">
+                  <img
+                    v-if="c.imagePath"
+                    :src="charactersApi.imageUrl(c.id)"
+                    :alt="c.name"
+                    class="w-full h-full object-cover"
+                  />
+                  <span v-else class="text-white font-bold text-lg">{{ c.name[0]?.toUpperCase() }}</span>
                 </div>
                 <div>
                   <div class="font-semibold text-stone-800">{{ c.name }}</div>
@@ -665,6 +723,29 @@ const tabs = [
       <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
         <h2 class="text-lg font-semibold text-amber-900 mb-4">{{ editingChar ? 'Editar personaje' : 'Nuevo personaje' }}</h2>
         <div class="space-y-3">
+          <!-- Image upload (only when editing) -->
+          <div v-if="editingChar" class="flex items-center gap-4">
+            <div class="w-16 h-16 rounded-full overflow-hidden bg-amber-100 shrink-0 flex items-center justify-center">
+              <img
+                v-if="editingChar.imagePath"
+                :src="charactersApi.imageUrl(editingChar.id) + '?t=' + editingChar.updatedAt"
+                :alt="editingChar.name"
+                class="w-full h-full object-cover"
+              />
+              <span v-else class="text-amber-700 font-bold text-2xl">{{ editingChar.name?.[0]?.toUpperCase() }}</span>
+            </div>
+            <label class="cursor-pointer text-sm text-amber-700 hover:text-amber-900 font-medium transition-colors">
+              {{ uploadingCharImage ? 'Subiendo...' : (editingChar.imagePath ? 'Cambiar imagen' : 'Agregar imagen') }}
+              <input
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.gif"
+                class="hidden"
+                :disabled="uploadingCharImage"
+                @change="e => onCharImageUpload(e, editingChar.id)"
+              />
+            </label>
+            <span class="text-xs text-stone-400">JPG, PNG, WebP · máx 10 MB</span>
+          </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-medium text-stone-500 mb-1">Nombre *</label>

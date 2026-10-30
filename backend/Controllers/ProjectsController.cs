@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using writing_app.Backend.Infrastructure;
@@ -31,7 +32,8 @@ public class ProjectsController : ControllerBase
         {
             Title = req.Title.Trim(),
             Description = req.Description?.Trim(),
-            Genre = req.Genre?.Trim()
+            Genre = req.Genre?.Trim(),
+            WordGoal = req.WordGoal is > 0 ? req.WordGoal : null
         };
         _db.Projects.Add(project);
         await _db.SaveChangesAsync(ct);
@@ -55,6 +57,7 @@ public class ProjectsController : ControllerBase
         if (!string.IsNullOrWhiteSpace(req.Title)) project.Title = req.Title.Trim();
         project.Description = req.Description?.Trim();
         project.Genre = req.Genre?.Trim();
+        project.WordGoal = req.WordGoal is > 0 ? req.WordGoal : null;
         project.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
         return Ok(project);
@@ -101,6 +104,47 @@ public class ProjectsController : ControllerBase
             wordCount
         });
     }
+
+    [HttpGet("{id}/export/txt")]
+    public async Task<IActionResult> ExportTxt(Guid id, CancellationToken ct)
+    {
+        var project = await _db.Projects.FindAsync([id], ct);
+        if (project is null) return NotFound();
+
+        var chapters = await _db.Chapters
+            .Where(c => c.ProjectId == id)
+            .OrderBy(c => c.Order)
+            .ToListAsync(ct);
+
+        var sb = new StringBuilder();
+        sb.AppendLine(project.Title.ToUpperInvariant());
+        if (!string.IsNullOrWhiteSpace(project.Genre))
+            sb.AppendLine(project.Genre);
+        if (!string.IsNullOrWhiteSpace(project.Description))
+        {
+            sb.AppendLine();
+            sb.AppendLine(project.Description);
+        }
+        sb.AppendLine();
+        sb.AppendLine(new string('─', 50));
+
+        foreach (var ch in chapters)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"Capítulo {ch.Order}: {ch.Title}");
+            sb.AppendLine(new string('─', 30));
+            sb.AppendLine();
+            if (!string.IsNullOrWhiteSpace(ch.Content))
+                sb.AppendLine(ch.Content);
+            sb.AppendLine();
+        }
+
+        var safeTitle = string.Concat(project.Title.Where(c => !Path.GetInvalidFileNameChars().Contains(c)));
+        if (string.IsNullOrWhiteSpace(safeTitle)) safeTitle = "proyecto";
+        var fileName = $"{safeTitle}.txt";
+
+        return File(Encoding.UTF8.GetBytes(sb.ToString()), "text/plain; charset=utf-8", fileName);
+    }
 }
 
-public record ProjectRequest(string? Title, string? Description, string? Genre);
+public record ProjectRequest(string? Title, string? Description, string? Genre, int? WordGoal);

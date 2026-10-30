@@ -5,12 +5,13 @@ const http = axios.create({ baseURL: '/api' })
 export const projectsApi = {
   list: () => http.get('/projects').then(r => r.data),
   get: (id: string) => http.get(`/projects/${id}`).then(r => r.data),
-  create: (data: { title: string; description?: string; genre?: string }) =>
+  create: (data: { title: string; description?: string; genre?: string; wordGoal?: number }) =>
     http.post('/projects', data).then(r => r.data),
-  update: (id: string, data: { title?: string; description?: string; genre?: string }) =>
+  update: (id: string, data: { title?: string; description?: string; genre?: string; wordGoal?: number }) =>
     http.put(`/projects/${id}`, data).then(r => r.data),
   delete: (id: string) => http.delete(`/projects/${id}`),
   stats: (id: string) => http.get(`/projects/${id}/stats`).then(r => r.data),
+  exportTxtUrl: (id: string) => `/api/projects/${id}/export/txt`,
 }
 
 export const notesApi = {
@@ -29,6 +30,12 @@ export const charactersApi = {
   update: (id: string, data: CharacterPayload) =>
     http.put(`/characters/${id}`, data).then(r => r.data),
   delete: (id: string) => http.delete(`/characters/${id}`),
+  uploadImage: (id: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return http.post(`/characters/${id}/image`, form).then(r => r.data)
+  },
+  imageUrl: (id: string) => `/api/characters/${id}/image`,
 }
 
 export const referencesApi = {
