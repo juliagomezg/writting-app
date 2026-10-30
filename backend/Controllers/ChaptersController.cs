@@ -91,9 +91,29 @@ public class ChaptersController : ControllerBase
         return NoContent();
     }
 
+    [HttpPost("api/projects/{projectId}/chapters/reorder")]
+    public async Task<IActionResult> Reorder(Guid projectId, [FromBody] ReorderRequest req, CancellationToken ct)
+    {
+        if (!await _db.Projects.AnyAsync(p => p.Id == projectId, ct)) return NotFound();
+
+        var chapters = await _db.Chapters
+            .Where(c => c.ProjectId == projectId)
+            .ToListAsync(ct);
+
+        for (var i = 0; i < req.Ids.Count; i++)
+        {
+            var chapter = chapters.FirstOrDefault(c => c.Id == req.Ids[i]);
+            if (chapter is not null) chapter.Order = i + 1;
+        }
+
+        await _db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
     private static int CountWords(string text) =>
         string.IsNullOrWhiteSpace(text) ? 0
             : text.Split([' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries).Length;
 }
 
 public record ChapterRequest(string? Title, string? Content);
+public record ReorderRequest(List<Guid> Ids);

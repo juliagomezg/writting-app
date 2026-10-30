@@ -48,6 +48,8 @@ export const chaptersApi = {
   update: (id: string, data: { title?: string; content?: string }) =>
     http.put(`/chapters/${id}`, data).then(r => r.data),
   delete: (id: string) => http.delete(`/chapters/${id}`),
+  reorder: (projectId: string, ids: string[]) =>
+    http.post(`/projects/${projectId}/chapters/reorder`, { ids }),
 }
 
 export const audioApi = {

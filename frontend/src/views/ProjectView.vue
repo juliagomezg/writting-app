@@ -18,8 +18,10 @@ const chapters = ref<any[]>([])
 const activeChapter = ref<any>(null)
 const chapterContent = ref('')
 const chapterTitle = ref('')
-const savingChapter = ref(false)
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
+const saveStatus = ref<SaveStatus>('idle')
 const autoSaveTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
+let savedFeedbackTimeout: ReturnType<typeof setTimeout> | null = null
 const newChapterTitle = ref('')
 const showNewChapter = ref(false)
 
@@ -91,7 +93,8 @@ function onContentChange() {
 
 async function flushSave() {
   if (!activeChapter.value) return
-  savingChapter.value = true
+  if (savedFeedbackTimeout) clearTimeout(savedFeedbackTimeout)
+  saveStatus.value = 'saving'
   try {
     await chaptersApi.update(activeChapter.value.id, {
       title: chapterTitle.value,
@@ -100,11 +103,12 @@ async function flushSave() {
     const idx = chapters.value.findIndex(c => c.id === activeChapter.value.id)
     if (idx !== -1) {
       chapters.value[idx].title = chapterTitle.value
-      chapters.value[idx].wordCount = chapterContent.value
-        .split(/\s+/).filter(Boolean).length
+      chapters.value[idx].wordCount = chapterContent.value.split(/\s+/).filter(Boolean).length
     }
-  } finally {
-    savingChapter.value = false
+    saveStatus.value = 'saved'
+    savedFeedbackTimeout = setTimeout(() => { saveStatus.value = 'idle' }, 2500)
+  } catch {
+    saveStatus.value = 'error'
   }
 }
 
@@ -128,6 +132,17 @@ async function deleteChapter(id: string) {
     chapterTitle.value = ''
   }
   await refreshStats()
+}
+
+async function moveChapter(id: string, direction: 'up' | 'down') {
+  const idx = chapters.value.findIndex(c => c.id === id)
+  if (direction === 'up' && idx === 0) return
+  if (direction === 'down' && idx === chapters.value.length - 1) return
+  const next = [...chapters.value]
+  const swap = direction === 'up' ? idx - 1 : idx + 1
+  ;[next[idx], next[swap]] = [next[swap], next[idx]]
+  chapters.value = next
+  await chaptersApi.reorder(projectId.value, next.map(c => c.id))
 }
 
 const wordCount = computed(() =>
@@ -359,14 +374,37 @@ const tabs = [
               <div class="text-stone-200 text-sm font-medium truncate">{{ ch.title }}</div>
               <div class="flex items-center justify-between mt-1">
                 <span class="text-stone-500 text-xs">{{ ch.wordCount.toLocaleString() }} pal.</span>
-                <button
-                  @click.stop="deleteChapter(ch.id)"
-                  class="opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-300 transition-all"
-                >
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                  </svg>
-                </button>
+                <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
+                  <button
+                    @click.stop="moveChapter(ch.id, 'up')"
+                    :disabled="chapters.indexOf(ch) === 0"
+                    class="text-stone-400 hover:text-stone-200 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
+                    title="Subir"
+                  >
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 15l7-7 7 7"/>
+                    </svg>
+                  </button>
+                  <button
+                    @click.stop="moveChapter(ch.id, 'down')"
+                    :disabled="chapters.indexOf(ch) === chapters.length - 1"
+                    class="text-stone-400 hover:text-stone-200 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
+                    title="Bajar"
+                  >
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/>
+                    </svg>
+                  </button>
+                  <button
+                    @click.stop="deleteChapter(ch.id)"
+                    class="text-red-400 hover:text-red-300 transition-colors ml-0.5"
+                    title="Eliminar capítulo"
+                  >
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                  </button>
+                </div>
               </div>
             </div>
             <div v-if="chapters.length === 0" class="px-4 py-8 text-stone-500 text-sm text-center">
@@ -385,8 +423,16 @@ const tabs = [
                 class="flex-1 text-xl font-semibold text-stone-800 bg-transparent border-b border-transparent focus:border-amber-400 focus:outline-none pb-1 transition-colors"
                 placeholder="Título del capítulo"
               />
-              <span v-if="savingChapter" class="text-xs text-stone-400">Guardando...</span>
-              <span v-else class="text-xs text-stone-300">{{ wordCount.toLocaleString() }} palabras</span>
+              <div class="flex items-center gap-3 shrink-0">
+                <span v-if="saveStatus === 'saving'" class="text-xs text-stone-400">Guardando...</span>
+                <span v-else-if="saveStatus === 'saved'" class="text-xs text-emerald-500 font-medium transition-opacity">✓ Guardado</span>
+                <button
+                  v-else-if="saveStatus === 'error'"
+                  @click="flushSave"
+                  class="text-xs text-red-500 hover:text-red-700 font-medium underline"
+                >Error al guardar · Reintentar</button>
+                <span class="text-xs text-stone-300">{{ wordCount.toLocaleString() }} palabras</span>
+              </div>
             </div>
             <textarea
               v-model="chapterContent"
