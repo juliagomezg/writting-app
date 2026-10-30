@@ -17,3 +17,8 @@ body {
   background: #faf7f2;
   color: #2c2417;
 }
+
+.dark body {
+  background: #0c0a09;
+  color: #e7e5e4;
+}

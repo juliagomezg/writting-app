@@ -3,6 +3,9 @@ import { ref, onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { projectsApi, notesApi, charactersApi, referencesApi, chaptersApi, audioApi } from '../services/api'
 import type { CharacterPayload, ReferencePayload } from '../services/api'
+import { useDarkMode } from '../composables/useDarkMode'
+
+const { dark, toggle: toggleDark } = useDarkMode()
 
 function downloadExport(projectId: string) {
   const a = document.createElement('a')
@@ -54,6 +57,17 @@ const refForm = ref<ReferencePayload & { title: string }>({ title: '', type: 'te
 // ── Audio ─────────────────────────────────────────────────
 const audioNotes = ref<any[]>([])
 const uploadingAudio = ref(false)
+const recording = ref(false)
+const recordingSeconds = ref(0)
+let mediaRecorder: MediaRecorder | null = null
+let recordingTimer: ReturnType<typeof setInterval> | null = null
+const recordingChunks: Blob[] = []
+
+const recordingTime = computed(() => {
+  const m = Math.floor(recordingSeconds.value / 60).toString().padStart(2, '0')
+  const s = (recordingSeconds.value % 60).toString().padStart(2, '0')
+  return `${m}:${s}`
+})
 
 // ── Load project ──────────────────────────────────────────
 onMounted(async () => {
@@ -234,7 +248,6 @@ async function onCharImageUpload(e: Event, charId: string) {
     const updated = await charactersApi.uploadImage(charId, file)
     const idx = characters.value.findIndex(c => c.id === charId)
     if (idx !== -1) characters.value[idx] = updated
-    // Refresh the editing character to show new image
     if (editingChar.value?.id === charId) editingChar.value = updated
   } finally {
     uploadingCharImage.value = false
@@ -299,6 +312,40 @@ async function onAudioUpload(e: Event) {
   }
 }
 
+async function startRecording() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    recordingChunks.length = 0
+    recordingSeconds.value = 0
+    mediaRecorder = new MediaRecorder(stream)
+    mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordingChunks.push(e.data) }
+    mediaRecorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop())
+      const blob = new Blob(recordingChunks, { type: 'audio/webm' })
+      const file = new File([blob], `grabacion-${Date.now()}.webm`, { type: 'audio/webm' })
+      uploadingAudio.value = true
+      try {
+        const created = await audioApi.upload(projectId.value, file)
+        audioNotes.value.unshift(created)
+        await refreshStats()
+      } finally {
+        uploadingAudio.value = false
+      }
+    }
+    mediaRecorder.start()
+    recording.value = true
+    recordingTimer = setInterval(() => recordingSeconds.value++, 1000)
+  } catch {
+    alert('No se pudo acceder al micrófono.')
+  }
+}
+
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop()
+  if (recordingTimer) { clearInterval(recordingTimer); recordingTimer = null }
+  recording.value = false
+}
+
 async function deleteAudio(id: string) {
   if (!confirm('¿Eliminar esta nota de audio?')) return
   await audioApi.delete(id)
@@ -316,22 +363,22 @@ const tabs = [
 </script>
 
 <template>
-  <div class="h-screen flex flex-col" style="background:#faf7f2">
+  <div class="h-screen flex flex-col bg-stone-50 dark:bg-stone-950 transition-colors">
     <!-- Top bar -->
-    <header class="bg-white border-b border-amber-200 px-6 py-3 flex items-center gap-4 shrink-0">
-      <button @click="router.push('/')" class="text-stone-400 hover:text-amber-700 transition-colors">
+    <header class="bg-white dark:bg-stone-900 border-b border-amber-200 dark:border-stone-700 px-6 py-3 flex items-center gap-4 shrink-0">
+      <button @click="router.push('/')" class="text-stone-400 hover:text-amber-700 dark:hover:text-amber-500 transition-colors">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
         </svg>
       </button>
       <div class="flex-1 min-w-0">
-        <h1 class="font-semibold text-amber-900 text-lg truncate">{{ project?.title ?? '...' }}</h1>
-        <div v-if="project?.genre" class="text-xs text-stone-400">{{ project.genre }}</div>
+        <h1 class="font-semibold text-amber-900 dark:text-amber-400 text-lg truncate">{{ project?.title ?? '...' }}</h1>
+        <div v-if="project?.genre" class="text-xs text-stone-400 dark:text-stone-500">{{ project.genre }}</div>
       </div>
       <!-- Stats bar -->
-      <div v-if="stats" class="hidden sm:flex items-center gap-4 text-xs text-stone-400 shrink-0">
+      <div v-if="stats" class="hidden sm:flex items-center gap-4 text-xs text-stone-400 dark:text-stone-500 shrink-0">
         <div v-if="project?.wordGoal" class="flex items-center gap-2">
-          <div class="w-28 h-1.5 bg-stone-200 rounded-full overflow-hidden">
+          <div class="w-28 h-1.5 bg-stone-200 dark:bg-stone-700 rounded-full overflow-hidden">
             <div
               class="h-full rounded-full transition-all"
               :class="stats.wordCount >= project.wordGoal ? 'bg-emerald-500' : 'bg-amber-500'"
@@ -339,30 +386,43 @@ const tabs = [
             />
           </div>
           <span>
-            <strong :class="stats.wordCount >= project.wordGoal ? 'text-emerald-600' : 'text-stone-600'">
+            <strong :class="stats.wordCount >= project.wordGoal ? 'text-emerald-600 dark:text-emerald-400' : 'text-stone-600 dark:text-stone-300'">
               {{ stats.wordCount.toLocaleString() }}
             </strong>
             / {{ project.wordGoal.toLocaleString() }}
           </span>
         </div>
         <template v-else>
-          <span><strong class="text-stone-600">{{ stats.wordCount.toLocaleString() }}</strong> palabras</span>
+          <span><strong class="text-stone-600 dark:text-stone-300">{{ stats.wordCount.toLocaleString() }}</strong> palabras</span>
         </template>
-        <span><strong class="text-stone-600">{{ stats.chapters }}</strong> caps.</span>
-        <span><strong class="text-stone-600">{{ stats.characters }}</strong> personajes</span>
+        <span><strong class="text-stone-600 dark:text-stone-300">{{ stats.chapters }}</strong> caps.</span>
+        <span><strong class="text-stone-600 dark:text-stone-300">{{ stats.characters }}</strong> personajes</span>
       </div>
+      <!-- Dark mode toggle -->
+      <button
+        @click="toggleDark"
+        class="w-8 h-8 flex items-center justify-center rounded-lg text-stone-400 hover:text-stone-600 dark:text-stone-500 dark:hover:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors shrink-0"
+        :title="dark ? 'Modo claro' : 'Modo oscuro'"
+      >
+        <svg v-if="dark" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+          <path fill-rule="evenodd" d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" clip-rule="evenodd"/>
+        </svg>
+        <svg v-else class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+          <path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"/>
+        </svg>
+      </button>
     </header>
 
     <!-- Tabs -->
-    <nav class="bg-white border-b border-amber-100 px-6 flex gap-1 shrink-0">
+    <nav class="bg-white dark:bg-stone-900 border-b border-amber-100 dark:border-stone-700 px-6 flex gap-1 shrink-0">
       <button
         v-for="t in tabs"
         :key="t.key"
         @click="tab = t.key"
         class="px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap"
         :class="tab === t.key
-          ? 'border-amber-600 text-amber-700'
-          : 'border-transparent text-stone-400 hover:text-stone-600'"
+          ? 'border-amber-600 text-amber-700 dark:text-amber-400'
+          : 'border-transparent text-stone-400 hover:text-stone-600 dark:text-stone-500 dark:hover:text-stone-300'"
       >
         <span class="mr-1.5">{{ t.icon }}</span>{{ t.label }}
       </button>
@@ -374,7 +434,7 @@ const tabs = [
       <!-- ── Writing tab ─────────────────────────────── -->
       <div v-if="tab === 'writing'" class="h-full flex">
         <!-- Chapter sidebar -->
-        <div class="w-60 bg-stone-800 flex flex-col shrink-0">
+        <div class="w-60 bg-stone-800 dark:bg-stone-900 flex flex-col shrink-0 border-r border-stone-700">
           <div class="p-4 border-b border-stone-700 flex items-center justify-between">
             <span class="text-stone-300 text-xs font-semibold uppercase tracking-wider">Capítulos</span>
             <div class="flex items-center gap-2">
@@ -472,7 +532,7 @@ const tabs = [
               <input
                 v-model="chapterTitle"
                 @input="onContentChange"
-                class="flex-1 text-xl font-semibold text-stone-800 bg-transparent border-b border-transparent focus:border-amber-400 focus:outline-none pb-1 transition-colors"
+                class="flex-1 text-xl font-semibold text-stone-800 dark:text-stone-100 bg-transparent border-b border-transparent focus:border-amber-400 dark:focus:border-amber-600 focus:outline-none pb-1 transition-colors"
                 placeholder="Título del capítulo"
               />
               <div class="flex items-center gap-3 shrink-0">
@@ -483,18 +543,18 @@ const tabs = [
                   @click="flushSave"
                   class="text-xs text-red-500 hover:text-red-700 font-medium underline"
                 >Error al guardar · Reintentar</button>
-                <span class="text-xs text-stone-300">{{ wordCount.toLocaleString() }} palabras</span>
+                <span class="text-xs text-stone-300 dark:text-stone-600">{{ wordCount.toLocaleString() }} palabras</span>
               </div>
             </div>
             <textarea
               v-model="chapterContent"
               @input="onContentChange"
-              class="flex-1 resize-none focus:outline-none text-stone-700 leading-relaxed text-base bg-transparent"
+              class="flex-1 resize-none focus:outline-none text-stone-700 dark:text-stone-300 leading-relaxed text-base bg-transparent"
               style="font-family: Georgia, serif; font-size: 1.05rem; line-height: 1.85"
               placeholder="Empieza a escribir aquí..."
             />
           </div>
-          <div v-else class="flex-1 flex items-center justify-center text-stone-400">
+          <div v-else class="flex-1 flex items-center justify-center text-stone-400 dark:text-stone-600">
             <div class="text-center">
               <div class="text-4xl mb-3">📄</div>
               <p class="text-sm">Selecciona un capítulo para comenzar</p>
@@ -507,7 +567,7 @@ const tabs = [
       <div v-else-if="tab === 'notes'" class="h-full overflow-y-auto p-6">
         <div class="max-w-4xl mx-auto">
           <div class="flex items-center justify-between mb-6">
-            <h2 class="text-lg font-semibold text-stone-700">Notas</h2>
+            <h2 class="text-lg font-semibold text-stone-700 dark:text-stone-300">Notas</h2>
             <button
               @click="openNoteModal()"
               class="bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
@@ -515,7 +575,7 @@ const tabs = [
               + Nueva nota
             </button>
           </div>
-          <div v-if="notes.length === 0" class="text-center py-16 text-stone-400">
+          <div v-if="notes.length === 0" class="text-center py-16 text-stone-400 dark:text-stone-500">
             <div class="text-4xl mb-3">📝</div>
             <p>Aquí van tus apuntes e ideas sueltas.</p>
           </div>
@@ -523,12 +583,12 @@ const tabs = [
             <div
               v-for="n in notes"
               :key="n.id"
-              class="bg-white rounded-xl border border-amber-100 shadow-sm p-4 flex flex-col gap-2"
+              class="bg-white dark:bg-stone-800 rounded-xl border border-amber-100 dark:border-stone-700 shadow-sm p-4 flex flex-col gap-2"
             >
-              <h3 class="font-semibold text-stone-700 text-sm">{{ n.title }}</h3>
-              <p class="text-stone-500 text-sm leading-relaxed flex-1 line-clamp-5 whitespace-pre-wrap">{{ n.content }}</p>
-              <div class="flex gap-2 pt-1 border-t border-stone-50">
-                <button @click="openNoteModal(n)" class="text-xs text-amber-600 hover:text-amber-800 font-medium transition-colors">Editar</button>
+              <h3 class="font-semibold text-stone-700 dark:text-stone-200 text-sm">{{ n.title }}</h3>
+              <p class="text-stone-500 dark:text-stone-400 text-sm leading-relaxed flex-1 line-clamp-5 whitespace-pre-wrap">{{ n.content }}</p>
+              <div class="flex gap-2 pt-1 border-t border-stone-50 dark:border-stone-700">
+                <button @click="openNoteModal(n)" class="text-xs text-amber-600 dark:text-amber-500 hover:text-amber-800 dark:hover:text-amber-400 font-medium transition-colors">Editar</button>
                 <button @click="deleteNote(n.id)" class="text-xs text-red-300 hover:text-red-500 transition-colors ml-auto">Eliminar</button>
               </div>
             </div>
@@ -540,7 +600,7 @@ const tabs = [
       <div v-else-if="tab === 'characters'" class="h-full overflow-y-auto p-6">
         <div class="max-w-4xl mx-auto">
           <div class="flex items-center justify-between mb-6">
-            <h2 class="text-lg font-semibold text-stone-700">Personajes</h2>
+            <h2 class="text-lg font-semibold text-stone-700 dark:text-stone-300">Personajes</h2>
             <button
               @click="openCharModal()"
               class="bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
@@ -548,7 +608,7 @@ const tabs = [
               + Nuevo personaje
             </button>
           </div>
-          <div v-if="characters.length === 0" class="text-center py-16 text-stone-400">
+          <div v-if="characters.length === 0" class="text-center py-16 text-stone-400 dark:text-stone-500">
             <div class="text-4xl mb-3">👤</div>
             <p>Construye los personajes de tu historia aquí.</p>
           </div>
@@ -556,9 +616,9 @@ const tabs = [
             <div
               v-for="c in characters"
               :key="c.id"
-              class="bg-white rounded-xl border border-amber-100 shadow-sm overflow-hidden"
+              class="bg-white dark:bg-stone-800 rounded-xl border border-amber-100 dark:border-stone-700 shadow-sm overflow-hidden"
             >
-              <div class="bg-gradient-to-br from-amber-50 to-amber-100 p-4 flex items-center gap-3">
+              <div class="bg-gradient-to-br from-amber-50 to-amber-100 dark:from-stone-700 dark:to-stone-700 p-4 flex items-center gap-3">
                 <div class="w-12 h-12 rounded-full overflow-hidden shrink-0 bg-amber-700 flex items-center justify-center">
                   <img
                     v-if="c.imagePath"
@@ -569,17 +629,17 @@ const tabs = [
                   <span v-else class="text-white font-bold text-lg">{{ c.name[0]?.toUpperCase() }}</span>
                 </div>
                 <div>
-                  <div class="font-semibold text-stone-800">{{ c.name }}</div>
-                  <div v-if="c.role" class="text-xs text-amber-600 font-medium">{{ c.role }}</div>
+                  <div class="font-semibold text-stone-800 dark:text-stone-100">{{ c.name }}</div>
+                  <div v-if="c.role" class="text-xs text-amber-600 dark:text-amber-400 font-medium">{{ c.role }}</div>
                 </div>
               </div>
               <div class="p-4 space-y-2">
-                <p v-if="c.description" class="text-sm text-stone-500 line-clamp-3">{{ c.description }}</p>
-                <div v-if="c.personality" class="text-xs text-stone-400">
-                  <span class="font-medium text-stone-500">Personalidad:</span> {{ c.personality }}
+                <p v-if="c.description" class="text-sm text-stone-500 dark:text-stone-400 line-clamp-3">{{ c.description }}</p>
+                <div v-if="c.personality" class="text-xs text-stone-400 dark:text-stone-500">
+                  <span class="font-medium text-stone-500 dark:text-stone-400">Personalidad:</span> {{ c.personality }}
                 </div>
-                <div class="flex gap-2 pt-2 border-t border-stone-50">
-                  <button @click="openCharModal(c)" class="text-xs text-amber-600 hover:text-amber-800 font-medium transition-colors">Editar</button>
+                <div class="flex gap-2 pt-2 border-t border-stone-50 dark:border-stone-700">
+                  <button @click="openCharModal(c)" class="text-xs text-amber-600 dark:text-amber-500 hover:text-amber-800 dark:hover:text-amber-400 font-medium transition-colors">Editar</button>
                   <button @click="deleteChar(c.id)" class="text-xs text-red-300 hover:text-red-500 transition-colors ml-auto">Eliminar</button>
                 </div>
               </div>
@@ -592,7 +652,7 @@ const tabs = [
       <div v-else-if="tab === 'references'" class="h-full overflow-y-auto p-6">
         <div class="max-w-4xl mx-auto">
           <div class="flex items-center justify-between mb-6">
-            <h2 class="text-lg font-semibold text-stone-700">Referencias</h2>
+            <h2 class="text-lg font-semibold text-stone-700 dark:text-stone-300">Referencias</h2>
             <button
               @click="openRefModal()"
               class="bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
@@ -600,7 +660,7 @@ const tabs = [
               + Nueva referencia
             </button>
           </div>
-          <div v-if="references.length === 0" class="text-center py-16 text-stone-400">
+          <div v-if="references.length === 0" class="text-center py-16 text-stone-400 dark:text-stone-500">
             <div class="text-4xl mb-3">🔗</div>
             <p>Guarda citas, enlaces o notas de investigación aquí.</p>
           </div>
@@ -608,25 +668,25 @@ const tabs = [
             <div
               v-for="r in references"
               :key="r.id"
-              class="bg-white rounded-xl border border-amber-100 shadow-sm p-4 flex gap-4"
+              class="bg-white dark:bg-stone-800 rounded-xl border border-amber-100 dark:border-stone-700 shadow-sm p-4 flex gap-4"
             >
               <div class="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-sm"
-                :class="r.type === 'url' ? 'bg-blue-50 text-blue-500' : 'bg-amber-50 text-amber-600'"
+                :class="r.type === 'url' ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-500' : 'bg-amber-50 dark:bg-stone-700 text-amber-600'"
               >
                 {{ r.type === 'url' ? '🌐' : '📄' }}
               </div>
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2">
-                  <h3 class="font-medium text-stone-700 text-sm">{{ r.title }}</h3>
+                  <h3 class="font-medium text-stone-700 dark:text-stone-200 text-sm">{{ r.title }}</h3>
                   <span class="text-xs px-1.5 py-0.5 rounded-full font-medium"
-                    :class="r.type === 'url' ? 'bg-blue-50 text-blue-500' : 'bg-amber-50 text-amber-600'"
+                    :class="r.type === 'url' ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-500' : 'bg-amber-50 dark:bg-stone-700 text-amber-600 dark:text-amber-400'"
                   >{{ r.type === 'url' ? 'Enlace' : 'Texto' }}</span>
                 </div>
-                <p v-if="r.content" class="text-sm text-stone-500 mt-1 line-clamp-2">{{ r.content }}</p>
+                <p v-if="r.content" class="text-sm text-stone-500 dark:text-stone-400 mt-1 line-clamp-2">{{ r.content }}</p>
                 <a v-if="r.url" :href="r.url" target="_blank" class="text-xs text-blue-500 hover:underline mt-1 block truncate">{{ r.url }}</a>
               </div>
               <div class="shrink-0 flex flex-col gap-1">
-                <button @click="openRefModal(r)" class="text-xs text-amber-600 hover:text-amber-800 font-medium transition-colors">Editar</button>
+                <button @click="openRefModal(r)" class="text-xs text-amber-600 dark:text-amber-500 hover:text-amber-800 dark:hover:text-amber-400 font-medium transition-colors">Editar</button>
                 <button @click="deleteRef(r.id)" class="text-xs text-red-300 hover:text-red-500 transition-colors">Eliminar</button>
               </div>
             </div>
@@ -638,33 +698,57 @@ const tabs = [
       <div v-else-if="tab === 'audio'" class="h-full overflow-y-auto p-6">
         <div class="max-w-3xl mx-auto">
           <div class="flex items-center justify-between mb-6">
-            <h2 class="text-lg font-semibold text-stone-700">Notas de audio</h2>
-            <label class="bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors cursor-pointer">
-              {{ uploadingAudio ? 'Subiendo...' : '+ Subir audio' }}
-              <input
-                ref="audioInput"
-                type="file"
-                accept=".mp3,.wav,.ogg,.m4a,.webm,.aac"
-                class="hidden"
-                @change="onAudioUpload"
-              />
-            </label>
+            <h2 class="text-lg font-semibold text-stone-700 dark:text-stone-300">Notas de audio</h2>
+            <div class="flex items-center gap-2">
+              <!-- Record button -->
+              <button
+                v-if="!recording"
+                @click="startRecording"
+                class="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+              >
+                <span class="w-2 h-2 bg-white rounded-full shrink-0"></span>
+                Grabar
+              </button>
+              <!-- Recording indicator -->
+              <div v-else class="flex items-center gap-3">
+                <span class="flex items-center gap-1.5 text-sm text-red-500 font-medium tabular-nums">
+                  <span class="w-2 h-2 bg-red-500 rounded-full animate-pulse shrink-0"></span>
+                  {{ recordingTime }}
+                </span>
+                <button
+                  @click="stopRecording"
+                  class="bg-stone-700 hover:bg-stone-600 dark:bg-stone-600 dark:hover:bg-stone-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+                >
+                  Detener
+                </button>
+              </div>
+              <!-- Upload button -->
+              <label class="bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors cursor-pointer">
+                {{ uploadingAudio ? 'Subiendo...' : '+ Subir' }}
+                <input
+                  type="file"
+                  accept=".mp3,.wav,.ogg,.m4a,.webm,.aac"
+                  class="hidden"
+                  @change="onAudioUpload"
+                />
+              </label>
+            </div>
           </div>
-          <div v-if="audioNotes.length === 0" class="text-center py-16 text-stone-400">
+          <div v-if="audioNotes.length === 0" class="text-center py-16 text-stone-400 dark:text-stone-500">
             <div class="text-4xl mb-3">🎙️</div>
-            <p>Sube grabaciones de voz, ideas habladas o bocetos de escenas.</p>
+            <p>Graba o sube notas de voz, ideas habladas o bocetos de escenas.</p>
             <p class="text-sm mt-2">Formatos: MP3, WAV, OGG, M4A, WebM, AAC (máx. 100 MB)</p>
           </div>
           <div v-else class="space-y-3">
             <div
               v-for="a in audioNotes"
               :key="a.id"
-              class="bg-white rounded-xl border border-amber-100 shadow-sm p-4"
+              class="bg-white dark:bg-stone-800 rounded-xl border border-amber-100 dark:border-stone-700 shadow-sm p-4"
             >
               <div class="flex items-center justify-between mb-3">
-                <h3 class="font-medium text-stone-700">{{ a.title }}</h3>
+                <h3 class="font-medium text-stone-700 dark:text-stone-200">{{ a.title }}</h3>
                 <div class="flex items-center gap-3">
-                  <span class="text-xs text-stone-400">{{ new Date(a.createdAt).toLocaleDateString('es') }}</span>
+                  <span class="text-xs text-stone-400 dark:text-stone-500">{{ new Date(a.createdAt).toLocaleDateString('es') }}</span>
                   <button @click="deleteAudio(a.id)" class="text-xs text-red-300 hover:text-red-500 transition-colors">Eliminar</button>
                 </div>
               </div>
@@ -673,7 +757,7 @@ const tabs = [
                 :src="audioApi.fileUrl(a.id)"
                 class="w-full h-10"
               />
-              <p class="text-xs text-stone-400 mt-2">{{ a.originalFileName }}</p>
+              <p class="text-xs text-stone-400 dark:text-stone-500 mt-2">{{ a.originalFileName }}</p>
             </div>
           </div>
         </div>
@@ -689,24 +773,24 @@ const tabs = [
       class="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
       @click.self="showNoteModal = false"
     >
-      <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6">
-        <h2 class="text-lg font-semibold text-amber-900 mb-4">{{ editingNote ? 'Editar nota' : 'Nueva nota' }}</h2>
+      <div class="bg-white dark:bg-stone-800 rounded-2xl shadow-xl w-full max-w-lg p-6">
+        <h2 class="text-lg font-semibold text-amber-900 dark:text-amber-400 mb-4">{{ editingNote ? 'Editar nota' : 'Nueva nota' }}</h2>
         <div class="space-y-3">
           <input
             v-model="noteForm.title"
-            class="w-full border border-stone-200 rounded-lg px-3 py-2.5 focus:outline-none focus:border-amber-500 text-sm"
+            class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2.5 focus:outline-none focus:border-amber-500 text-sm"
             placeholder="Título"
           />
           <textarea
             v-model="noteForm.content"
             rows="8"
-            class="w-full border border-stone-200 rounded-lg px-3 py-2.5 focus:outline-none focus:border-amber-500 resize-none text-sm"
+            class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2.5 focus:outline-none focus:border-amber-500 resize-none text-sm"
             style="font-family: Georgia, serif"
             placeholder="Escribe tu nota..."
           />
           <div class="flex gap-3">
             <button @click="saveNote" class="flex-1 bg-amber-700 hover:bg-amber-800 text-white font-medium py-2.5 rounded-lg transition-colors text-sm">Guardar</button>
-            <button @click="showNoteModal = false" class="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
+            <button @click="showNoteModal = false" class="flex-1 bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 dark:hover:bg-stone-600 text-stone-600 dark:text-stone-300 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
           </div>
         </div>
       </div>
@@ -720,21 +804,21 @@ const tabs = [
       class="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
       @click.self="showCharModal = false"
     >
-      <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
-        <h2 class="text-lg font-semibold text-amber-900 mb-4">{{ editingChar ? 'Editar personaje' : 'Nuevo personaje' }}</h2>
+      <div class="bg-white dark:bg-stone-800 rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
+        <h2 class="text-lg font-semibold text-amber-900 dark:text-amber-400 mb-4">{{ editingChar ? 'Editar personaje' : 'Nuevo personaje' }}</h2>
         <div class="space-y-3">
           <!-- Image upload (only when editing) -->
           <div v-if="editingChar" class="flex items-center gap-4">
-            <div class="w-16 h-16 rounded-full overflow-hidden bg-amber-100 shrink-0 flex items-center justify-center">
+            <div class="w-16 h-16 rounded-full overflow-hidden bg-amber-100 dark:bg-stone-700 shrink-0 flex items-center justify-center">
               <img
                 v-if="editingChar.imagePath"
                 :src="charactersApi.imageUrl(editingChar.id) + '?t=' + editingChar.updatedAt"
                 :alt="editingChar.name"
                 class="w-full h-full object-cover"
               />
-              <span v-else class="text-amber-700 font-bold text-2xl">{{ editingChar.name?.[0]?.toUpperCase() }}</span>
+              <span v-else class="text-amber-700 dark:text-amber-400 font-bold text-2xl">{{ editingChar.name?.[0]?.toUpperCase() }}</span>
             </div>
-            <label class="cursor-pointer text-sm text-amber-700 hover:text-amber-900 font-medium transition-colors">
+            <label class="cursor-pointer text-sm text-amber-700 dark:text-amber-500 hover:text-amber-900 dark:hover:text-amber-400 font-medium transition-colors">
               {{ uploadingCharImage ? 'Subiendo...' : (editingChar.imagePath ? 'Cambiar imagen' : 'Agregar imagen') }}
               <input
                 type="file"
@@ -744,33 +828,33 @@ const tabs = [
                 @change="e => onCharImageUpload(e, editingChar.id)"
               />
             </label>
-            <span class="text-xs text-stone-400">JPG, PNG, WebP · máx 10 MB</span>
+            <span class="text-xs text-stone-400 dark:text-stone-500">JPG, PNG, WebP · máx 10 MB</span>
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs font-medium text-stone-500 mb-1">Nombre *</label>
-              <input v-model="charForm.name" class="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500" placeholder="Nombre del personaje" />
+              <label class="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1">Nombre *</label>
+              <input v-model="charForm.name" class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500" placeholder="Nombre del personaje" />
             </div>
             <div>
-              <label class="block text-xs font-medium text-stone-500 mb-1">Rol</label>
-              <input v-model="charForm.role" class="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500" placeholder="Protagonista, antagonista..." />
+              <label class="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1">Rol</label>
+              <input v-model="charForm.role" class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500" placeholder="Protagonista, antagonista..." />
             </div>
           </div>
           <div>
-            <label class="block text-xs font-medium text-stone-500 mb-1">Descripción física</label>
-            <textarea v-model="charForm.description" rows="2" class="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="Cómo se ve el personaje..." />
+            <label class="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1">Descripción física</label>
+            <textarea v-model="charForm.description" rows="2" class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="Cómo se ve el personaje..." />
           </div>
           <div>
-            <label class="block text-xs font-medium text-stone-500 mb-1">Personalidad</label>
-            <textarea v-model="charForm.personality" rows="2" class="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="Rasgos de personalidad..." />
+            <label class="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1">Personalidad</label>
+            <textarea v-model="charForm.personality" rows="2" class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="Rasgos de personalidad..." />
           </div>
           <div>
-            <label class="block text-xs font-medium text-stone-500 mb-1">Historia / Backstory</label>
-            <textarea v-model="charForm.backstory" rows="3" class="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="De dónde viene, qué lo motiva..." />
+            <label class="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-1">Historia / Backstory</label>
+            <textarea v-model="charForm.backstory" rows="3" class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="De dónde viene, qué lo motiva..." />
           </div>
           <div class="flex gap-3 pt-2">
             <button @click="saveChar" :disabled="!charForm.name.trim()" class="flex-1 bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white font-medium py-2.5 rounded-lg transition-colors text-sm">Guardar</button>
-            <button @click="showCharModal = false" class="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
+            <button @click="showCharModal = false" class="flex-1 bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 dark:hover:bg-stone-600 text-stone-600 dark:text-stone-300 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
           </div>
         </div>
       </div>
@@ -784,37 +868,37 @@ const tabs = [
       class="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
       @click.self="showRefModal = false"
     >
-      <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6">
-        <h2 class="text-lg font-semibold text-amber-900 mb-4">{{ editingRef ? 'Editar referencia' : 'Nueva referencia' }}</h2>
+      <div class="bg-white dark:bg-stone-800 rounded-2xl shadow-xl w-full max-w-lg p-6">
+        <h2 class="text-lg font-semibold text-amber-900 dark:text-amber-400 mb-4">{{ editingRef ? 'Editar referencia' : 'Nueva referencia' }}</h2>
         <div class="space-y-3">
-          <input v-model="refForm.title" class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500" placeholder="Título *" />
+          <input v-model="refForm.title" class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500" placeholder="Título *" />
           <div class="flex gap-2">
             <button
               @click="refForm.type = 'text'"
               class="flex-1 py-2 rounded-lg text-sm font-medium border transition-colors"
-              :class="refForm.type === 'text' ? 'bg-amber-700 text-white border-amber-700' : 'bg-white text-stone-500 border-stone-200 hover:border-amber-300'"
+              :class="refForm.type === 'text' ? 'bg-amber-700 text-white border-amber-700' : 'bg-white dark:bg-stone-700 text-stone-500 dark:text-stone-400 border-stone-200 dark:border-stone-600 hover:border-amber-300'"
             >Texto</button>
             <button
               @click="refForm.type = 'url'"
               class="flex-1 py-2 rounded-lg text-sm font-medium border transition-colors"
-              :class="refForm.type === 'url' ? 'bg-amber-700 text-white border-amber-700' : 'bg-white text-stone-500 border-stone-200 hover:border-amber-300'"
+              :class="refForm.type === 'url' ? 'bg-amber-700 text-white border-amber-700' : 'bg-white dark:bg-stone-700 text-stone-500 dark:text-stone-400 border-stone-200 dark:border-stone-600 hover:border-amber-300'"
             >Enlace</button>
           </div>
           <textarea
             v-if="refForm.type === 'text'"
             v-model="refForm.content"
             rows="5"
-            class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500 resize-none"
+            class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500 resize-none"
             style="font-family: Georgia, serif"
             placeholder="Cita, extracto, nota de investigación..."
           />
           <div v-else class="space-y-2">
-            <input v-model="refForm.url" type="url" class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500" placeholder="https://..." />
-            <textarea v-model="refForm.content" rows="3" class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="Notas sobre este enlace (opcional)" />
+            <input v-model="refForm.url" type="url" class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500" placeholder="https://..." />
+            <textarea v-model="refForm.content" rows="3" class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="Notas sobre este enlace (opcional)" />
           </div>
           <div class="flex gap-3">
             <button @click="saveRef" :disabled="!refForm.title?.trim()" class="flex-1 bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white font-medium py-2.5 rounded-lg transition-colors text-sm">Guardar</button>
-            <button @click="showRefModal = false" class="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
+            <button @click="showRefModal = false" class="flex-1 bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 dark:hover:bg-stone-600 text-stone-600 dark:text-stone-300 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
           </div>
         </div>
       </div>
