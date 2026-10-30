@@ -1,0 +1,696 @@
+<script setup lang="ts">
+import { ref, onMounted, watch, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { projectsApi, notesApi, charactersApi, referencesApi, chaptersApi, audioApi } from '../services/api'
+import type { CharacterPayload, ReferencePayload } from '../services/api'
+
+const route = useRoute()
+const router = useRouter()
+const projectId = computed(() => route.params.id as string)
+
+// ── Project ─────────────────────────────────────────────
+const project = ref<any>(null)
+const stats = ref<any>(null)
+const tab = ref<'writing' | 'notes' | 'characters' | 'references' | 'audio'>('writing')
+
+// ── Writing ──────────────────────────────────────────────
+const chapters = ref<any[]>([])
+const activeChapter = ref<any>(null)
+const chapterContent = ref('')
+const chapterTitle = ref('')
+const savingChapter = ref(false)
+const autoSaveTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
+const newChapterTitle = ref('')
+const showNewChapter = ref(false)
+
+// ── Notes ────────────────────────────────────────────────
+const notes = ref<any[]>([])
+const showNoteModal = ref(false)
+const editingNote = ref<any>(null)
+const noteForm = ref({ title: '', content: '' })
+
+// ── Characters ────────────────────────────────────────────
+const characters = ref<any[]>([])
+const showCharModal = ref(false)
+const editingChar = ref<any>(null)
+const charForm = ref<CharacterPayload & { name: string }>({ name: '', role: '', description: '', personality: '', backstory: '' })
+
+// ── References ────────────────────────────────────────────
+const references = ref<any[]>([])
+const showRefModal = ref(false)
+const editingRef = ref<any>(null)
+const refForm = ref<ReferencePayload & { title: string }>({ title: '', type: 'text', content: '', url: '' })
+
+// ── Audio ─────────────────────────────────────────────────
+const audioNotes = ref<any[]>([])
+const uploadingAudio = ref(false)
+
+// ── Load project ──────────────────────────────────────────
+onMounted(async () => {
+  await loadProject()
+})
+
+watch(tab, async (t) => {
+  if (t === 'writing') await loadChapters()
+  if (t === 'notes') await loadNotes()
+  if (t === 'characters') await loadCharacters()
+  if (t === 'references') await loadReferences()
+  if (t === 'audio') await loadAudio()
+})
+
+async function loadProject() {
+  project.value = await projectsApi.get(projectId.value)
+  stats.value = await projectsApi.stats(projectId.value)
+  await loadChapters()
+}
+
+async function refreshStats() {
+  stats.value = await projectsApi.stats(projectId.value)
+}
+
+// ── Writing ──────────────────────────────────────────────
+async function loadChapters() {
+  chapters.value = await chaptersApi.list(projectId.value)
+}
+
+async function selectChapter(ch: any) {
+  if (autoSaveTimeout.value) {
+    clearTimeout(autoSaveTimeout.value)
+    if (activeChapter.value) await flushSave()
+  }
+  const full = await chaptersApi.get(ch.id)
+  activeChapter.value = full
+  chapterContent.value = full.content
+  chapterTitle.value = full.title
+}
+
+function onContentChange() {
+  if (autoSaveTimeout.value) clearTimeout(autoSaveTimeout.value)
+  autoSaveTimeout.value = setTimeout(flushSave, 1500)
+}
+
+async function flushSave() {
+  if (!activeChapter.value) return
+  savingChapter.value = true
+  try {
+    await chaptersApi.update(activeChapter.value.id, {
+      title: chapterTitle.value,
+      content: chapterContent.value,
+    })
+    const idx = chapters.value.findIndex(c => c.id === activeChapter.value.id)
+    if (idx !== -1) {
+      chapters.value[idx].title = chapterTitle.value
+      chapters.value[idx].wordCount = chapterContent.value
+        .split(/\s+/).filter(Boolean).length
+    }
+  } finally {
+    savingChapter.value = false
+  }
+}
+
+async function createChapter() {
+  if (!newChapterTitle.value.trim()) return
+  const ch = await chaptersApi.create(projectId.value, { title: newChapterTitle.value })
+  chapters.value.push(ch)
+  newChapterTitle.value = ''
+  showNewChapter.value = false
+  await selectChapter(ch)
+  await refreshStats()
+}
+
+async function deleteChapter(id: string) {
+  if (!confirm('¿Eliminar este capítulo?')) return
+  await chaptersApi.delete(id)
+  chapters.value = chapters.value.filter(c => c.id !== id)
+  if (activeChapter.value?.id === id) {
+    activeChapter.value = null
+    chapterContent.value = ''
+    chapterTitle.value = ''
+  }
+  await refreshStats()
+}
+
+const wordCount = computed(() =>
+  chapterContent.value.split(/\s+/).filter(Boolean).length
+)
+
+// ── Notes ────────────────────────────────────────────────
+async function loadNotes() {
+  notes.value = await notesApi.list(projectId.value)
+}
+
+function openNoteModal(note?: any) {
+  editingNote.value = note ?? null
+  noteForm.value = { title: note?.title ?? '', content: note?.content ?? '' }
+  showNoteModal.value = true
+}
+
+async function saveNote() {
+  if (editingNote.value) {
+    const updated = await notesApi.update(editingNote.value.id, noteForm.value)
+    const idx = notes.value.findIndex(n => n.id === editingNote.value.id)
+    if (idx !== -1) notes.value[idx] = updated
+  } else {
+    const created = await notesApi.create(projectId.value, noteForm.value)
+    notes.value.unshift(created)
+    await refreshStats()
+  }
+  showNoteModal.value = false
+}
+
+async function deleteNote(id: string) {
+  if (!confirm('¿Eliminar esta nota?')) return
+  await notesApi.delete(id)
+  notes.value = notes.value.filter(n => n.id !== id)
+  await refreshStats()
+}
+
+// ── Characters ────────────────────────────────────────────
+async function loadCharacters() {
+  characters.value = await charactersApi.list(projectId.value)
+}
+
+function openCharModal(char?: any) {
+  editingChar.value = char ?? null
+  charForm.value = {
+    name: char?.name ?? '',
+    role: char?.role ?? '',
+    description: char?.description ?? '',
+    personality: char?.personality ?? '',
+    backstory: char?.backstory ?? '',
+  }
+  showCharModal.value = true
+}
+
+async function saveChar() {
+  if (!charForm.value.name.trim()) return
+  if (editingChar.value) {
+    const updated = await charactersApi.update(editingChar.value.id, charForm.value)
+    const idx = characters.value.findIndex(c => c.id === editingChar.value.id)
+    if (idx !== -1) characters.value[idx] = updated
+  } else {
+    const created = await charactersApi.create(projectId.value, charForm.value)
+    characters.value.push(created)
+    await refreshStats()
+  }
+  showCharModal.value = false
+}
+
+async function deleteChar(id: string) {
+  if (!confirm('¿Eliminar este personaje?')) return
+  await charactersApi.delete(id)
+  characters.value = characters.value.filter(c => c.id !== id)
+  await refreshStats()
+}
+
+// ── References ────────────────────────────────────────────
+async function loadReferences() {
+  references.value = await referencesApi.list(projectId.value)
+}
+
+function openRefModal(ref_?: any) {
+  editingRef.value = ref_ ?? null
+  refForm.value = {
+    title: ref_?.title ?? '',
+    type: ref_?.type ?? 'text',
+    content: ref_?.content ?? '',
+    url: ref_?.url ?? '',
+  }
+  showRefModal.value = true
+}
+
+async function saveRef() {
+  if (!refForm.value.title?.trim()) return
+  if (editingRef.value) {
+    const updated = await referencesApi.update(editingRef.value.id, refForm.value)
+    const idx = references.value.findIndex(r => r.id === editingRef.value.id)
+    if (idx !== -1) references.value[idx] = updated
+  } else {
+    const created = await referencesApi.create(projectId.value, refForm.value)
+    references.value.unshift(created)
+    await refreshStats()
+  }
+  showRefModal.value = false
+}
+
+async function deleteRef(id: string) {
+  if (!confirm('¿Eliminar esta referencia?')) return
+  await referencesApi.delete(id)
+  references.value = references.value.filter(r => r.id !== id)
+  await refreshStats()
+}
+
+// ── Audio ─────────────────────────────────────────────────
+async function loadAudio() {
+  audioNotes.value = await audioApi.list(projectId.value)
+}
+
+async function onAudioUpload(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  uploadingAudio.value = true
+  try {
+    const created = await audioApi.upload(projectId.value, file)
+    audioNotes.value.unshift(created)
+    await refreshStats()
+  } finally {
+    uploadingAudio.value = false
+    input.value = ''
+  }
+}
+
+async function deleteAudio(id: string) {
+  if (!confirm('¿Eliminar esta nota de audio?')) return
+  await audioApi.delete(id)
+  audioNotes.value = audioNotes.value.filter(a => a.id !== id)
+  await refreshStats()
+}
+
+const tabs = [
+  { key: 'writing', label: 'Escritura', icon: '✍️' },
+  { key: 'notes', label: 'Notas', icon: '📝' },
+  { key: 'characters', label: 'Personajes', icon: '👤' },
+  { key: 'references', label: 'Referencias', icon: '🔗' },
+  { key: 'audio', label: 'Audios', icon: '🎙️' },
+] as const
+</script>
+
+<template>
+  <div class="h-screen flex flex-col" style="background:#faf7f2">
+    <!-- Top bar -->
+    <header class="bg-white border-b border-amber-200 px-6 py-3 flex items-center gap-4 shrink-0">
+      <button @click="router.push('/')" class="text-stone-400 hover:text-amber-700 transition-colors">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+        </svg>
+      </button>
+      <div class="flex-1 min-w-0">
+        <h1 class="font-semibold text-amber-900 text-lg truncate">{{ project?.title ?? '...' }}</h1>
+        <div v-if="project?.genre" class="text-xs text-stone-400">{{ project.genre }}</div>
+      </div>
+      <!-- Stats bar -->
+      <div v-if="stats" class="hidden sm:flex items-center gap-4 text-xs text-stone-400">
+        <span><strong class="text-stone-600">{{ stats.wordCount.toLocaleString() }}</strong> palabras</span>
+        <span><strong class="text-stone-600">{{ stats.chapters }}</strong> capítulos</span>
+        <span><strong class="text-stone-600">{{ stats.characters }}</strong> personajes</span>
+      </div>
+    </header>
+
+    <!-- Tabs -->
+    <nav class="bg-white border-b border-amber-100 px-6 flex gap-1 shrink-0">
+      <button
+        v-for="t in tabs"
+        :key="t.key"
+        @click="tab = t.key"
+        class="px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap"
+        :class="tab === t.key
+          ? 'border-amber-600 text-amber-700'
+          : 'border-transparent text-stone-400 hover:text-stone-600'"
+      >
+        <span class="mr-1.5">{{ t.icon }}</span>{{ t.label }}
+      </button>
+    </nav>
+
+    <!-- Content -->
+    <div class="flex-1 overflow-hidden">
+
+      <!-- ── Writing tab ─────────────────────────────── -->
+      <div v-if="tab === 'writing'" class="h-full flex">
+        <!-- Chapter sidebar -->
+        <div class="w-60 bg-stone-800 flex flex-col shrink-0">
+          <div class="p-4 border-b border-stone-700 flex items-center justify-between">
+            <span class="text-stone-300 text-xs font-semibold uppercase tracking-wider">Capítulos</span>
+            <button
+              @click="showNewChapter = true"
+              class="text-amber-400 hover:text-amber-300 transition-colors"
+              title="Nuevo capítulo"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- New chapter input -->
+          <div v-if="showNewChapter" class="p-3 border-b border-stone-700">
+            <input
+              v-model="newChapterTitle"
+              class="w-full bg-stone-700 text-stone-200 text-sm rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-amber-500"
+              placeholder="Título del capítulo"
+              autofocus
+              @keydown.enter="createChapter"
+              @keydown.escape="showNewChapter = false"
+            />
+            <div class="flex gap-1 mt-2">
+              <button @click="createChapter" class="flex-1 bg-amber-600 text-white text-xs py-1 rounded hover:bg-amber-700 transition-colors">Crear</button>
+              <button @click="showNewChapter = false" class="flex-1 bg-stone-600 text-stone-300 text-xs py-1 rounded hover:bg-stone-500 transition-colors">Cancelar</button>
+            </div>
+          </div>
+
+          <div class="flex-1 overflow-y-auto">
+            <div
+              v-for="ch in chapters"
+              :key="ch.id"
+              @click="selectChapter(ch)"
+              class="group px-4 py-3 cursor-pointer border-b border-stone-700/50 transition-colors"
+              :class="activeChapter?.id === ch.id ? 'bg-amber-900/30 border-l-2 border-l-amber-500' : 'hover:bg-stone-700/50'"
+            >
+              <div class="text-stone-200 text-sm font-medium truncate">{{ ch.title }}</div>
+              <div class="flex items-center justify-between mt-1">
+                <span class="text-stone-500 text-xs">{{ ch.wordCount.toLocaleString() }} pal.</span>
+                <button
+                  @click.stop="deleteChapter(ch.id)"
+                  class="opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-300 transition-all"
+                >
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div v-if="chapters.length === 0" class="px-4 py-8 text-stone-500 text-sm text-center">
+              Aún no hay capítulos.<br/>Crea el primero.
+            </div>
+          </div>
+        </div>
+
+        <!-- Editor -->
+        <div class="flex-1 flex flex-col overflow-hidden">
+          <div v-if="activeChapter" class="flex-1 flex flex-col p-6 gap-3 overflow-hidden">
+            <div class="flex items-center gap-4">
+              <input
+                v-model="chapterTitle"
+                @input="onContentChange"
+                class="flex-1 text-xl font-semibold text-stone-800 bg-transparent border-b border-transparent focus:border-amber-400 focus:outline-none pb-1 transition-colors"
+                placeholder="Título del capítulo"
+              />
+              <span v-if="savingChapter" class="text-xs text-stone-400">Guardando...</span>
+              <span v-else class="text-xs text-stone-300">{{ wordCount.toLocaleString() }} palabras</span>
+            </div>
+            <textarea
+              v-model="chapterContent"
+              @input="onContentChange"
+              class="flex-1 resize-none focus:outline-none text-stone-700 leading-relaxed text-base bg-transparent"
+              style="font-family: Georgia, serif; font-size: 1.05rem; line-height: 1.85"
+              placeholder="Empieza a escribir aquí..."
+            />
+          </div>
+          <div v-else class="flex-1 flex items-center justify-center text-stone-400">
+            <div class="text-center">
+              <div class="text-4xl mb-3">📄</div>
+              <p class="text-sm">Selecciona un capítulo para comenzar</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Notes tab ──────────────────────────────── -->
+      <div v-else-if="tab === 'notes'" class="h-full overflow-y-auto p-6">
+        <div class="max-w-4xl mx-auto">
+          <div class="flex items-center justify-between mb-6">
+            <h2 class="text-lg font-semibold text-stone-700">Notas</h2>
+            <button
+              @click="openNoteModal()"
+              class="bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+            >
+              + Nueva nota
+            </button>
+          </div>
+          <div v-if="notes.length === 0" class="text-center py-16 text-stone-400">
+            <div class="text-4xl mb-3">📝</div>
+            <p>Aquí van tus apuntes e ideas sueltas.</p>
+          </div>
+          <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div
+              v-for="n in notes"
+              :key="n.id"
+              class="bg-white rounded-xl border border-amber-100 shadow-sm p-4 flex flex-col gap-2"
+            >
+              <h3 class="font-semibold text-stone-700 text-sm">{{ n.title }}</h3>
+              <p class="text-stone-500 text-sm leading-relaxed flex-1 line-clamp-5 whitespace-pre-wrap">{{ n.content }}</p>
+              <div class="flex gap-2 pt-1 border-t border-stone-50">
+                <button @click="openNoteModal(n)" class="text-xs text-amber-600 hover:text-amber-800 font-medium transition-colors">Editar</button>
+                <button @click="deleteNote(n.id)" class="text-xs text-red-300 hover:text-red-500 transition-colors ml-auto">Eliminar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Characters tab ─────────────────────────── -->
+      <div v-else-if="tab === 'characters'" class="h-full overflow-y-auto p-6">
+        <div class="max-w-4xl mx-auto">
+          <div class="flex items-center justify-between mb-6">
+            <h2 class="text-lg font-semibold text-stone-700">Personajes</h2>
+            <button
+              @click="openCharModal()"
+              class="bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+            >
+              + Nuevo personaje
+            </button>
+          </div>
+          <div v-if="characters.length === 0" class="text-center py-16 text-stone-400">
+            <div class="text-4xl mb-3">👤</div>
+            <p>Construye los personajes de tu historia aquí.</p>
+          </div>
+          <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div
+              v-for="c in characters"
+              :key="c.id"
+              class="bg-white rounded-xl border border-amber-100 shadow-sm overflow-hidden"
+            >
+              <div class="bg-gradient-to-br from-amber-50 to-amber-100 p-4 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-amber-700 flex items-center justify-center text-white font-bold text-lg">
+                  {{ c.name[0]?.toUpperCase() }}
+                </div>
+                <div>
+                  <div class="font-semibold text-stone-800">{{ c.name }}</div>
+                  <div v-if="c.role" class="text-xs text-amber-600 font-medium">{{ c.role }}</div>
+                </div>
+              </div>
+              <div class="p-4 space-y-2">
+                <p v-if="c.description" class="text-sm text-stone-500 line-clamp-3">{{ c.description }}</p>
+                <div v-if="c.personality" class="text-xs text-stone-400">
+                  <span class="font-medium text-stone-500">Personalidad:</span> {{ c.personality }}
+                </div>
+                <div class="flex gap-2 pt-2 border-t border-stone-50">
+                  <button @click="openCharModal(c)" class="text-xs text-amber-600 hover:text-amber-800 font-medium transition-colors">Editar</button>
+                  <button @click="deleteChar(c.id)" class="text-xs text-red-300 hover:text-red-500 transition-colors ml-auto">Eliminar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── References tab ─────────────────────────── -->
+      <div v-else-if="tab === 'references'" class="h-full overflow-y-auto p-6">
+        <div class="max-w-4xl mx-auto">
+          <div class="flex items-center justify-between mb-6">
+            <h2 class="text-lg font-semibold text-stone-700">Referencias</h2>
+            <button
+              @click="openRefModal()"
+              class="bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+            >
+              + Nueva referencia
+            </button>
+          </div>
+          <div v-if="references.length === 0" class="text-center py-16 text-stone-400">
+            <div class="text-4xl mb-3">🔗</div>
+            <p>Guarda citas, enlaces o notas de investigación aquí.</p>
+          </div>
+          <div v-else class="space-y-3">
+            <div
+              v-for="r in references"
+              :key="r.id"
+              class="bg-white rounded-xl border border-amber-100 shadow-sm p-4 flex gap-4"
+            >
+              <div class="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-sm"
+                :class="r.type === 'url' ? 'bg-blue-50 text-blue-500' : 'bg-amber-50 text-amber-600'"
+              >
+                {{ r.type === 'url' ? '🌐' : '📄' }}
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <h3 class="font-medium text-stone-700 text-sm">{{ r.title }}</h3>
+                  <span class="text-xs px-1.5 py-0.5 rounded-full font-medium"
+                    :class="r.type === 'url' ? 'bg-blue-50 text-blue-500' : 'bg-amber-50 text-amber-600'"
+                  >{{ r.type === 'url' ? 'Enlace' : 'Texto' }}</span>
+                </div>
+                <p v-if="r.content" class="text-sm text-stone-500 mt-1 line-clamp-2">{{ r.content }}</p>
+                <a v-if="r.url" :href="r.url" target="_blank" class="text-xs text-blue-500 hover:underline mt-1 block truncate">{{ r.url }}</a>
+              </div>
+              <div class="shrink-0 flex flex-col gap-1">
+                <button @click="openRefModal(r)" class="text-xs text-amber-600 hover:text-amber-800 font-medium transition-colors">Editar</button>
+                <button @click="deleteRef(r.id)" class="text-xs text-red-300 hover:text-red-500 transition-colors">Eliminar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Audio tab ──────────────────────────────── -->
+      <div v-else-if="tab === 'audio'" class="h-full overflow-y-auto p-6">
+        <div class="max-w-3xl mx-auto">
+          <div class="flex items-center justify-between mb-6">
+            <h2 class="text-lg font-semibold text-stone-700">Notas de audio</h2>
+            <label class="bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors cursor-pointer">
+              {{ uploadingAudio ? 'Subiendo...' : '+ Subir audio' }}
+              <input
+                ref="audioInput"
+                type="file"
+                accept=".mp3,.wav,.ogg,.m4a,.webm,.aac"
+                class="hidden"
+                @change="onAudioUpload"
+              />
+            </label>
+          </div>
+          <div v-if="audioNotes.length === 0" class="text-center py-16 text-stone-400">
+            <div class="text-4xl mb-3">🎙️</div>
+            <p>Sube grabaciones de voz, ideas habladas o bocetos de escenas.</p>
+            <p class="text-sm mt-2">Formatos: MP3, WAV, OGG, M4A, WebM, AAC (máx. 100 MB)</p>
+          </div>
+          <div v-else class="space-y-3">
+            <div
+              v-for="a in audioNotes"
+              :key="a.id"
+              class="bg-white rounded-xl border border-amber-100 shadow-sm p-4"
+            >
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="font-medium text-stone-700">{{ a.title }}</h3>
+                <div class="flex items-center gap-3">
+                  <span class="text-xs text-stone-400">{{ new Date(a.createdAt).toLocaleDateString('es') }}</span>
+                  <button @click="deleteAudio(a.id)" class="text-xs text-red-300 hover:text-red-500 transition-colors">Eliminar</button>
+                </div>
+              </div>
+              <audio
+                controls
+                :src="audioApi.fileUrl(a.id)"
+                class="w-full h-10"
+              />
+              <p class="text-xs text-stone-400 mt-2">{{ a.originalFileName }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ── Note modal ─────────────────────────────────────── -->
+  <Teleport to="body">
+    <div
+      v-if="showNoteModal"
+      class="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      @click.self="showNoteModal = false"
+    >
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6">
+        <h2 class="text-lg font-semibold text-amber-900 mb-4">{{ editingNote ? 'Editar nota' : 'Nueva nota' }}</h2>
+        <div class="space-y-3">
+          <input
+            v-model="noteForm.title"
+            class="w-full border border-stone-200 rounded-lg px-3 py-2.5 focus:outline-none focus:border-amber-500 text-sm"
+            placeholder="Título"
+          />
+          <textarea
+            v-model="noteForm.content"
+            rows="8"
+            class="w-full border border-stone-200 rounded-lg px-3 py-2.5 focus:outline-none focus:border-amber-500 resize-none text-sm"
+            style="font-family: Georgia, serif"
+            placeholder="Escribe tu nota..."
+          />
+          <div class="flex gap-3">
+            <button @click="saveNote" class="flex-1 bg-amber-700 hover:bg-amber-800 text-white font-medium py-2.5 rounded-lg transition-colors text-sm">Guardar</button>
+            <button @click="showNoteModal = false" class="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+
+  <!-- ── Character modal ────────────────────────────────── -->
+  <Teleport to="body">
+    <div
+      v-if="showCharModal"
+      class="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      @click.self="showCharModal = false"
+    >
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
+        <h2 class="text-lg font-semibold text-amber-900 mb-4">{{ editingChar ? 'Editar personaje' : 'Nuevo personaje' }}</h2>
+        <div class="space-y-3">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-stone-500 mb-1">Nombre *</label>
+              <input v-model="charForm.name" class="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500" placeholder="Nombre del personaje" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-stone-500 mb-1">Rol</label>
+              <input v-model="charForm.role" class="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500" placeholder="Protagonista, antagonista..." />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-stone-500 mb-1">Descripción física</label>
+            <textarea v-model="charForm.description" rows="2" class="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="Cómo se ve el personaje..." />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-stone-500 mb-1">Personalidad</label>
+            <textarea v-model="charForm.personality" rows="2" class="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="Rasgos de personalidad..." />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-stone-500 mb-1">Historia / Backstory</label>
+            <textarea v-model="charForm.backstory" rows="3" class="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="De dónde viene, qué lo motiva..." />
+          </div>
+          <div class="flex gap-3 pt-2">
+            <button @click="saveChar" :disabled="!charForm.name.trim()" class="flex-1 bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white font-medium py-2.5 rounded-lg transition-colors text-sm">Guardar</button>
+            <button @click="showCharModal = false" class="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+
+  <!-- ── Reference modal ────────────────────────────────── -->
+  <Teleport to="body">
+    <div
+      v-if="showRefModal"
+      class="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      @click.self="showRefModal = false"
+    >
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6">
+        <h2 class="text-lg font-semibold text-amber-900 mb-4">{{ editingRef ? 'Editar referencia' : 'Nueva referencia' }}</h2>
+        <div class="space-y-3">
+          <input v-model="refForm.title" class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500" placeholder="Título *" />
+          <div class="flex gap-2">
+            <button
+              @click="refForm.type = 'text'"
+              class="flex-1 py-2 rounded-lg text-sm font-medium border transition-colors"
+              :class="refForm.type === 'text' ? 'bg-amber-700 text-white border-amber-700' : 'bg-white text-stone-500 border-stone-200 hover:border-amber-300'"
+            >Texto</button>
+            <button
+              @click="refForm.type = 'url'"
+              class="flex-1 py-2 rounded-lg text-sm font-medium border transition-colors"
+              :class="refForm.type === 'url' ? 'bg-amber-700 text-white border-amber-700' : 'bg-white text-stone-500 border-stone-200 hover:border-amber-300'"
+            >Enlace</button>
+          </div>
+          <textarea
+            v-if="refForm.type === 'text'"
+            v-model="refForm.content"
+            rows="5"
+            class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500 resize-none"
+            style="font-family: Georgia, serif"
+            placeholder="Cita, extracto, nota de investigación..."
+          />
+          <div v-else class="space-y-2">
+            <input v-model="refForm.url" type="url" class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500" placeholder="https://..." />
+            <textarea v-model="refForm.content" rows="3" class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500 resize-none" placeholder="Notas sobre este enlace (opcional)" />
+          </div>
+          <div class="flex gap-3">
+            <button @click="saveRef" :disabled="!refForm.title?.trim()" class="flex-1 bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white font-medium py-2.5 rounded-lg transition-colors text-sm">Guardar</button>
+            <button @click="showRefModal = false" class="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>

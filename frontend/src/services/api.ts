@@ -1,0 +1,78 @@
+import axios from 'axios'
+
+const http = axios.create({ baseURL: '/api' })
+
+export const projectsApi = {
+  list: () => http.get('/projects').then(r => r.data),
+  get: (id: string) => http.get(`/projects/${id}`).then(r => r.data),
+  create: (data: { title: string; description?: string; genre?: string }) =>
+    http.post('/projects', data).then(r => r.data),
+  update: (id: string, data: { title?: string; description?: string; genre?: string }) =>
+    http.put(`/projects/${id}`, data).then(r => r.data),
+  delete: (id: string) => http.delete(`/projects/${id}`),
+  stats: (id: string) => http.get(`/projects/${id}/stats`).then(r => r.data),
+}
+
+export const notesApi = {
+  list: (projectId: string) => http.get(`/projects/${projectId}/notes`).then(r => r.data),
+  create: (projectId: string, data: { title?: string; content?: string }) =>
+    http.post(`/projects/${projectId}/notes`, data).then(r => r.data),
+  update: (id: string, data: { title?: string; content?: string }) =>
+    http.put(`/notes/${id}`, data).then(r => r.data),
+  delete: (id: string) => http.delete(`/notes/${id}`),
+}
+
+export const charactersApi = {
+  list: (projectId: string) => http.get(`/projects/${projectId}/characters`).then(r => r.data),
+  create: (projectId: string, data: CharacterPayload) =>
+    http.post(`/projects/${projectId}/characters`, data).then(r => r.data),
+  update: (id: string, data: CharacterPayload) =>
+    http.put(`/characters/${id}`, data).then(r => r.data),
+  delete: (id: string) => http.delete(`/characters/${id}`),
+}
+
+export const referencesApi = {
+  list: (projectId: string) => http.get(`/projects/${projectId}/references`).then(r => r.data),
+  create: (projectId: string, data: ReferencePayload) =>
+    http.post(`/projects/${projectId}/references`, data).then(r => r.data),
+  update: (id: string, data: ReferencePayload) =>
+    http.put(`/references/${id}`, data).then(r => r.data),
+  delete: (id: string) => http.delete(`/references/${id}`),
+}
+
+export const chaptersApi = {
+  list: (projectId: string) => http.get(`/projects/${projectId}/chapters`).then(r => r.data),
+  get: (id: string) => http.get(`/chapters/${id}`).then(r => r.data),
+  create: (projectId: string, data: { title?: string; content?: string }) =>
+    http.post(`/projects/${projectId}/chapters`, data).then(r => r.data),
+  update: (id: string, data: { title?: string; content?: string }) =>
+    http.put(`/chapters/${id}`, data).then(r => r.data),
+  delete: (id: string) => http.delete(`/chapters/${id}`),
+}
+
+export const audioApi = {
+  list: (projectId: string) => http.get(`/projects/${projectId}/audio`).then(r => r.data),
+  upload: (projectId: string, file: File, title?: string) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (title) form.append('title', title)
+    return http.post(`/projects/${projectId}/audio`, form).then(r => r.data)
+  },
+  fileUrl: (id: string) => `/api/audio/${id}/file`,
+  delete: (id: string) => http.delete(`/audio/${id}`),
+}
+
+export interface CharacterPayload {
+  name?: string
+  role?: string
+  description?: string
+  personality?: string
+  backstory?: string
+}
+
+export interface ReferencePayload {
+  title?: string
+  content?: string
+  url?: string
+  type?: 'text' | 'url'
+}
