@@ -72,6 +72,20 @@ export const audioApi = {
   delete: (id: string) => http.delete(`/audio/${id}`),
 }
 
+export const sharesApi = {
+  list: (projectId: string) => http.get(`/projects/${projectId}/shares`).then(r => r.data),
+  create: (projectId: string, label: string) =>
+    http.post(`/projects/${projectId}/shares`, { label }).then(r => r.data),
+  delete: (shareId: string) => http.delete(`/shares/${shareId}`),
+  comments: (shareId: string) => http.get(`/shares/${shareId}/comments`).then(r => r.data),
+}
+
+export const reviewApi = {
+  getDraft: (token: string) => http.get(`/review/${token}`).then(r => r.data),
+  addComment: (token: string, reviewerName: string, content: string) =>
+    http.post(`/review/${token}/comments`, { reviewerName, content }).then(r => r.data),
+}
+
 export interface CharacterPayload {
   name?: string
   role?: string

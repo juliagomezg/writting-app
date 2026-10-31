@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { projectsApi, notesApi, charactersApi, referencesApi, chaptersApi, audioApi } from '../services/api'
+import { projectsApi, notesApi, charactersApi, referencesApi, chaptersApi, audioApi, sharesApi } from '../services/api'
 import type { CharacterPayload, ReferencePayload } from '../services/api'
 import { useDarkMode } from '../composables/useDarkMode'
 
@@ -147,6 +147,60 @@ const references = ref<any[]>([])
 const showRefModal = ref(false)
 const editingRef = ref<any>(null)
 const refForm = ref<ReferencePayload & { title: string }>({ title: '', type: 'text', content: '', url: '' })
+
+// ── Shared drafts / Review ────────────────────────────────
+const showReviewModal = ref(false)
+const shares = ref<any[]>([])
+const newShareLabel = ref('')
+const creatingShare = ref(false)
+const expandedShareId = ref<string | null>(null)
+const shareComments = ref<Record<string, any[]>>({})
+const loadingComments = ref<string | null>(null)
+const copiedShareId = ref<string | null>(null)
+
+async function openReviewModal() {
+  showReviewModal.value = true
+  shares.value = await sharesApi.list(projectId.value)
+}
+
+async function createShare() {
+  if (!newShareLabel.value.trim()) return
+  creatingShare.value = true
+  try {
+    const s = await sharesApi.create(projectId.value, newShareLabel.value)
+    shares.value.unshift(s)
+    newShareLabel.value = ''
+  } finally {
+    creatingShare.value = false
+  }
+}
+
+async function deleteShare(id: string) {
+  if (!confirm('¿Eliminar este enlace? Los comentarios también se borrarán.')) return
+  await sharesApi.delete(id)
+  shares.value = shares.value.filter(s => s.id !== id)
+  if (expandedShareId.value === id) expandedShareId.value = null
+}
+
+async function toggleShareComments(id: string) {
+  if (expandedShareId.value === id) { expandedShareId.value = null; return }
+  expandedShareId.value = id
+  if (!shareComments.value[id]) {
+    loadingComments.value = id
+    shareComments.value[id] = await sharesApi.comments(id)
+    loadingComments.value = null
+  }
+}
+
+function reviewUrl(token: string) {
+  return `${window.location.origin}/review/${token}`
+}
+
+async function copyReviewLink(token: string, id: string) {
+  await navigator.clipboard.writeText(reviewUrl(token))
+  copiedShareId.value = id
+  setTimeout(() => { copiedShareId.value = null }, 2000)
+}
 
 // ── Audio ─────────────────────────────────────────────────
 const audioNotes = ref<any[]>([])
@@ -549,6 +603,15 @@ const tabs = [
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/>
             </svg>
             Compartir... <span class="text-xs text-stone-400 ml-auto">Drive, etc.</span>
+          </button>
+          <button
+            @click="showShareMenu = false; openReviewModal()"
+            class="w-full flex items-center gap-3 px-4 py-3 text-sm text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-stone-700 transition-colors text-left border-t border-stone-100 dark:border-stone-700 font-medium"
+          >
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+            </svg>
+            Enviar para revisión...
           </button>
         </div>
       </div>
@@ -1054,6 +1117,109 @@ const tabs = [
             <button @click="showCharModal = false" class="flex-1 bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 dark:hover:bg-stone-600 text-stone-600 dark:text-stone-300 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
           </div>
         </div>
+      </div>
+    </div>
+  </Teleport>
+
+  <!-- ── Review / Share modal ──────────────────────────── -->
+  <Teleport to="body">
+    <div
+      v-if="showReviewModal"
+      class="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      @click.self="showReviewModal = false"
+    >
+      <div class="bg-white dark:bg-stone-800 rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[85vh] overflow-y-auto">
+        <h2 class="text-lg font-semibold text-amber-900 dark:text-amber-400 mb-1">Enviar para revisión</h2>
+        <p class="text-sm text-stone-400 dark:text-stone-500 mb-5">Genera un enlace que tus amigos o lectores pueden abrir para leer el borrador y dejarte notas.</p>
+
+        <!-- Create new share -->
+        <div class="bg-amber-50 dark:bg-stone-700 rounded-xl p-4 mb-6">
+          <label class="block text-xs font-medium text-stone-500 dark:text-stone-400 mb-2">Etiqueta del enlace (para que recuerdes a quién lo enviaste)</label>
+          <div class="flex gap-2">
+            <input
+              v-model="newShareLabel"
+              class="flex-1 border border-amber-200 dark:border-stone-600 dark:bg-stone-600 dark:text-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500"
+              placeholder="Ej: Para Ana – primera revisión"
+              @keydown.enter="createShare"
+            />
+            <button
+              @click="createShare"
+              :disabled="creatingShare || !newShareLabel.trim()"
+              class="bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
+            >
+              {{ creatingShare ? '...' : 'Crear enlace' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Existing shares -->
+        <div v-if="shares.length === 0" class="text-center py-6 text-stone-400 dark:text-stone-500 text-sm">
+          Aún no has creado ningún enlace de revisión.
+        </div>
+        <div v-else class="space-y-3">
+          <div
+            v-for="s in shares"
+            :key="s.id"
+            class="border border-stone-100 dark:border-stone-700 rounded-xl overflow-hidden"
+          >
+            <div class="p-4">
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex-1 min-w-0">
+                  <div class="font-medium text-stone-700 dark:text-stone-200 text-sm truncate">{{ s.label || 'Sin etiqueta' }}</div>
+                  <div class="text-xs text-stone-400 dark:text-stone-500 mt-0.5">
+                    {{ new Date(s.createdAt).toLocaleDateString('es', { day: 'numeric', month: 'long' }) }}
+                    <span v-if="s.commentCount > 0" class="ml-2 text-amber-600 dark:text-amber-500 font-medium">
+                      {{ s.commentCount }} {{ s.commentCount === 1 ? 'comentario' : 'comentarios' }}
+                    </span>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button
+                    @click="copyReviewLink(s.token, s.id)"
+                    class="text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-colors"
+                    :class="copiedShareId === s.id
+                      ? 'text-emerald-600 border-emerald-200 dark:border-emerald-800'
+                      : 'text-amber-600 dark:text-amber-500 border-amber-200 dark:border-amber-800 hover:border-amber-400'"
+                  >
+                    {{ copiedShareId === s.id ? '✓ Copiado' : 'Copiar enlace' }}
+                  </button>
+                  <button
+                    @click="deleteShare(s.id)"
+                    class="text-xs text-red-300 hover:text-red-500 transition-colors"
+                  >Eliminar</button>
+                </div>
+              </div>
+
+              <!-- Expand comments -->
+              <button
+                v-if="s.commentCount > 0"
+                @click="toggleShareComments(s.id)"
+                class="mt-3 text-xs text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 transition-colors"
+              >
+                {{ expandedShareId === s.id ? '▲ Ocultar' : '▼ Ver comentarios' }}
+              </button>
+            </div>
+
+            <!-- Comments list -->
+            <div v-if="expandedShareId === s.id" class="border-t border-stone-100 dark:border-stone-700 bg-stone-50 dark:bg-stone-900/50 p-4 space-y-3">
+              <div v-if="loadingComments === s.id" class="text-xs text-stone-400 text-center py-2">Cargando...</div>
+              <div
+                v-else
+                v-for="c in shareComments[s.id]"
+                :key="c.id"
+                class="bg-white dark:bg-stone-800 rounded-lg p-3 border border-stone-100 dark:border-stone-700"
+              >
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-sm font-medium text-stone-700 dark:text-stone-200">{{ c.reviewerName }}</span>
+                  <span class="text-xs text-stone-400">{{ new Date(c.createdAt).toLocaleDateString('es') }}</span>
+                </div>
+                <p class="text-sm text-stone-600 dark:text-stone-300 leading-relaxed whitespace-pre-wrap">{{ c.content }}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button @click="showReviewModal = false" class="mt-6 w-full bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 dark:hover:bg-stone-600 text-stone-600 dark:text-stone-300 font-medium py-2.5 rounded-lg transition-colors text-sm">Cerrar</button>
       </div>
     </div>
   </Teleport>

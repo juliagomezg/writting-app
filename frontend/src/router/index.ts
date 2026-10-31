@@ -9,6 +9,10 @@ const router = createRouter({
       path: '/project/:id',
       component: () => import('../views/ProjectView.vue'),
     },
+    {
+      path: '/review/:token',
+      component: () => import('../views/ReviewView.vue'),
+    },
   ],
 })
 
