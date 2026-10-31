@@ -120,7 +120,7 @@ function totalWords(chapters: Draft['chapters']) {
               <label class="block text-sm font-medium text-stone-600 mb-1">Tu nombre *</label>
               <input
                 v-model="reviewerName"
-                class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500 transition-colors bg-white"
+                class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-amber-500 transition-colors bg-white"
                 placeholder="¿Cómo te llamas?"
                 maxlength="100"
               />
@@ -130,7 +130,7 @@ function totalWords(chapters: Draft['chapters']) {
               <textarea
                 v-model="commentContent"
                 rows="7"
-                class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500 resize-none transition-colors bg-white"
+                class="w-full border border-stone-200 rounded-lg px-3 py-2.5 text-sm text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-amber-500 resize-none transition-colors bg-white"
                 style="font-family: Georgia, serif"
                 placeholder="¿Qué te pareció? ¿Algo que confundió, emocionó, o te gustaría ver más? Cualquier observación ayuda al escritor."
                 maxlength="3000"
