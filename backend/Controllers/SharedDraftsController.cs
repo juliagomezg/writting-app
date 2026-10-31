@@ -65,6 +65,22 @@ public class SharedDraftsController : ControllerBase
         return NoContent();
     }
 
+    [HttpGet("api/projects/{projectId}/comments")]
+    public async Task<IActionResult> AllProjectComments(Guid projectId, CancellationToken ct)
+    {
+        if (!await _db.Projects.AnyAsync(p => p.Id == projectId, ct)) return NotFound();
+
+        var comments = await _db.DraftComments
+            .Join(_db.SharedDrafts.Where(s => s.ProjectId == projectId),
+                c => c.SharedDraftId,
+                s => s.Id,
+                (c, s) => new { c.Id, c.ReviewerName, c.Content, c.CreatedAt, ShareLabel = s.Label })
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync(ct);
+
+        return Ok(comments);
+    }
+
     [HttpGet("api/shares/{id}/comments")]
     public async Task<IActionResult> GetComments(Guid id, CancellationToken ct)
     {

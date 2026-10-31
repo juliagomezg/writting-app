@@ -15,6 +15,7 @@ public class AppDb : DbContext
     public DbSet<Chapter> Chapters => Set<Chapter>();
     public DbSet<SharedDraft> SharedDrafts => Set<SharedDraft>();
     public DbSet<DraftComment> DraftComments => Set<DraftComment>();
+    public DbSet<ChapterSnapshot> Snapshots => Set<ChapterSnapshot>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder b)
     {

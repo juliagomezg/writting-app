@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { projectsApi, notesApi, charactersApi, referencesApi, chaptersApi, audioApi, sharesApi } from '../services/api'
+import { projectsApi, notesApi, charactersApi, referencesApi, chaptersApi, audioApi, sharesApi, snapshotsApi } from '../services/api'
 import type { CharacterPayload, ReferencePayload } from '../services/api'
 import { useDarkMode } from '../composables/useDarkMode'
 import { useEditorPrefs, FONTS, SIZES, BG_COLORS, LINE_HEIGHTS } from '../composables/useEditorPrefs'
@@ -63,7 +63,7 @@ const projectId = computed(() => route.params.id as string)
 // ── Project ─────────────────────────────────────────────
 const project = ref<any>(null)
 const stats = ref<any>(null)
-const tab = ref<'writing' | 'notes' | 'characters' | 'references' | 'audio'>('writing')
+const tab = ref<'writing' | 'notes' | 'characters' | 'references' | 'audio' | 'history'>('writing')
 
 // ── Writing ──────────────────────────────────────────────
 const chapters = ref<any[]>([])
@@ -76,6 +76,10 @@ const autoSaveTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
 let savedFeedbackTimeout: ReturnType<typeof setTimeout> | null = null
 const newChapterTitle = ref('')
 const showNewChapter = ref(false)
+const showSaveVersion = ref(false)
+const versionLabel = ref('')
+const savingVersion = ref(false)
+const savedVersionFeedback = ref(false)
 const showStarters = ref(false)
 const currentStarters = ref<string[]>([])
 const spellcheckOn = ref(localStorage.getItem('spellcheck') !== 'false')
@@ -130,6 +134,75 @@ function useStarter(prompt: string) {
     : prompt + ' '
   showStarters.value = false
   onContentChange()
+}
+
+// ── History ───────────────────────────────────────────────
+type SnapshotItem = { type: 'snapshot'; id: string; chapterId: string; chapterTitle: string; label: string; wordCount: number; createdAt: string }
+type CommentItem  = { type: 'comment';  id: string; reviewerName: string; content: string; createdAt: string; shareLabel: string }
+type TimelineItem = SnapshotItem | CommentItem
+
+const historyItems = ref<TimelineItem[]>([])
+const loadingHistory = ref(false)
+const showCompareModal = ref(false)
+const compareSnapshot = ref<any>(null)
+const compareCurrentContent = ref('')
+const loadingCompare = ref(false)
+
+async function loadHistory() {
+  loadingHistory.value = true
+  try {
+    const [snaps, comms] = await Promise.all([
+      snapshotsApi.list(projectId.value),
+      sharesApi.projectComments(projectId.value),
+    ])
+    const items: TimelineItem[] = [
+      ...snaps.map((s: any) => ({ type: 'snapshot' as const, ...s })),
+      ...comms.map((c: any) => ({ type: 'comment'  as const, ...c })),
+    ]
+    items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    historyItems.value = items
+  } finally {
+    loadingHistory.value = false
+  }
+}
+
+async function saveVersion() {
+  if (!activeChapter.value) return
+  savingVersion.value = true
+  try {
+    await flushSave()
+    const snap = await snapshotsApi.create(activeChapter.value.id, versionLabel.value)
+    versionLabel.value = ''
+    showSaveVersion.value = false
+    savedVersionFeedback.value = true
+    setTimeout(() => { savedVersionFeedback.value = false }, 2500)
+    if (tab.value === 'history') historyItems.value.unshift({ type: 'snapshot', ...snap })
+  } finally {
+    savingVersion.value = false
+  }
+}
+
+async function openCompare(item: SnapshotItem) {
+  showCompareModal.value = true
+  loadingCompare.value = true
+  compareSnapshot.value = null
+  compareCurrentContent.value = ''
+  try {
+    const [snap, chapter] = await Promise.all([
+      snapshotsApi.get(item.id),
+      chaptersApi.get(item.chapterId),
+    ])
+    compareSnapshot.value = snap
+    compareCurrentContent.value = chapter.content ?? ''
+  } finally {
+    loadingCompare.value = false
+  }
+}
+
+async function deleteSnapshot(id: string) {
+  if (!confirm('¿Eliminar esta versión guardada?')) return
+  await snapshotsApi.delete(id)
+  historyItems.value = historyItems.value.filter(i => i.id !== id)
 }
 
 // ── Notes ────────────────────────────────────────────────
@@ -244,6 +317,7 @@ watch(tab, async (t) => {
   if (t === 'characters') await loadCharacters()
   if (t === 'references') await loadReferences()
   if (t === 'audio') await loadAudio()
+  if (t === 'history') await loadHistory()
 })
 
 async function loadProject() {
@@ -523,6 +597,7 @@ const tabs = [
   { key: 'characters', label: 'Personajes', icon: '👤' },
   { key: 'references', label: 'Referencias', icon: '🔗' },
   { key: 'audio', label: 'Audios', icon: '🎙️' },
+  { key: 'history', label: 'Historial', icon: '📋' },
 ] as const
 </script>
 
@@ -800,6 +875,16 @@ const tabs = [
                   class="text-xs text-amber-600 dark:text-amber-500 hover:text-amber-800 dark:hover:text-amber-400 font-medium transition-colors border border-amber-200 dark:border-amber-800 hover:border-amber-400 dark:hover:border-amber-600 px-2.5 py-1 rounded-lg"
                   title="Sugerencias para empezar"
                 >✨ Inspiración</button>
+                <button
+                  @click="showSaveVersion = !showSaveVersion"
+                  class="text-xs font-medium transition-colors border px-2.5 py-1 rounded-lg"
+                  :class="savedVersionFeedback
+                    ? 'text-emerald-600 dark:text-emerald-500 border-emerald-200 dark:border-emerald-800'
+                    : showSaveVersion
+                      ? 'bg-stone-700 text-white border-stone-700'
+                      : 'text-stone-400 dark:text-stone-600 border-stone-200 dark:border-stone-700 hover:text-stone-600 dark:hover:text-stone-400'"
+                  title="Guardar versión"
+                >{{ savedVersionFeedback ? '✓ Versión guardada' : '📷 Versión' }}</button>
               </div>
             </div>
 
@@ -850,6 +935,23 @@ const tabs = [
                     : 'bg-white dark:bg-stone-700 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-600 hover:border-amber-400'"
                 >{{ l.label }}</button>
               </div>
+            </div>
+
+            <!-- Save version panel -->
+            <div v-if="showSaveVersion" class="bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl p-4 shrink-0 flex gap-2 items-center">
+              <input
+                v-model="versionLabel"
+                class="flex-1 border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500"
+                placeholder="Ej: Borrador inicial, antes de revisión de Ana"
+                @keydown.enter="saveVersion"
+                @keydown.escape="showSaveVersion = false"
+              />
+              <button
+                @click="saveVersion"
+                :disabled="savingVersion"
+                class="bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
+              >{{ savingVersion ? '...' : 'Guardar versión' }}</button>
+              <button @click="showSaveVersion = false" class="text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 text-lg leading-none transition-colors">✕</button>
             </div>
 
             <!-- Starters panel -->
@@ -1022,6 +1124,66 @@ const tabs = [
               <div class="shrink-0 flex flex-col gap-1">
                 <button @click="openRefModal(r)" class="text-xs text-amber-600 dark:text-amber-500 hover:text-amber-800 dark:hover:text-amber-400 font-medium transition-colors">Editar</button>
                 <button @click="deleteRef(r.id)" class="text-xs text-red-300 hover:text-red-500 transition-colors">Eliminar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── History tab ─────────────────────────────── -->
+      <div v-else-if="tab === 'history'" class="h-full overflow-y-auto p-6">
+        <div class="max-w-2xl mx-auto">
+          <div class="mb-6">
+            <h2 class="text-lg font-semibold text-stone-700 dark:text-stone-300">Historial del proyecto</h2>
+            <p class="text-sm text-stone-400 dark:text-stone-500 mt-1">Versiones guardadas de capítulos y comentarios recibidos de lectores.</p>
+          </div>
+          <div v-if="loadingHistory" class="text-center py-16 text-stone-400 dark:text-stone-500">
+            <p class="text-sm">Cargando historial...</p>
+          </div>
+          <div v-else-if="historyItems.length === 0" class="text-center py-16 text-stone-400 dark:text-stone-500">
+            <div class="text-4xl mb-3">📋</div>
+            <p>Aún no hay nada en el historial.</p>
+            <p class="text-sm mt-2">Guarda una versión desde el editor con el botón 📷 Versión, o comparte el borrador para recibir comentarios.</p>
+          </div>
+          <div v-else class="space-y-3">
+            <div v-for="item in historyItems" :key="item.id">
+              <!-- Snapshot card -->
+              <div
+                v-if="item.type === 'snapshot'"
+                class="bg-white dark:bg-stone-800 rounded-xl border border-amber-100 dark:border-stone-700 shadow-sm p-4 flex items-start gap-4"
+              >
+                <div class="w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center text-base shrink-0 mt-0.5">📷</div>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-medium text-stone-700 dark:text-stone-200 text-sm">{{ item.chapterTitle || 'Capítulo' }}</span>
+                    <span v-if="item.label" class="text-xs px-2 py-0.5 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 rounded-full border border-amber-100 dark:border-amber-900/40">{{ item.label }}</span>
+                  </div>
+                  <div class="text-xs text-stone-400 dark:text-stone-500 mt-0.5">
+                    {{ new Date(item.createdAt).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' }) }}
+                    · {{ item.wordCount.toLocaleString() }} palabras
+                  </div>
+                  <div class="flex gap-3 mt-2">
+                    <button @click="openCompare(item)" class="text-xs text-amber-600 dark:text-amber-500 hover:text-amber-800 dark:hover:text-amber-400 font-medium transition-colors">Comparar con versión actual</button>
+                    <button @click="deleteSnapshot(item.id)" class="text-xs text-red-300 hover:text-red-500 transition-colors">Eliminar</button>
+                  </div>
+                </div>
+              </div>
+              <!-- Comment card -->
+              <div
+                v-else
+                class="bg-white dark:bg-stone-800 rounded-xl border border-stone-100 dark:border-stone-700 shadow-sm p-4 flex items-start gap-4"
+              >
+                <div class="w-8 h-8 rounded-full bg-stone-100 dark:bg-stone-700 flex items-center justify-center text-base shrink-0 mt-0.5">💌</div>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-medium text-stone-700 dark:text-stone-200 text-sm">{{ item.reviewerName }}</span>
+                    <span v-if="item.shareLabel" class="text-xs px-2 py-0.5 bg-stone-50 dark:bg-stone-700 text-stone-400 dark:text-stone-500 rounded-full border border-stone-100 dark:border-stone-600">{{ item.shareLabel }}</span>
+                  </div>
+                  <p class="text-sm text-stone-500 dark:text-stone-400 mt-1.5 leading-relaxed whitespace-pre-wrap">{{ item.content }}</p>
+                  <div class="text-xs text-stone-400 dark:text-stone-500 mt-1">
+                    {{ new Date(item.createdAt).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' }) }}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1305,6 +1467,55 @@ const tabs = [
         </div>
 
         <button @click="showReviewModal = false" class="mt-6 w-full bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 dark:hover:bg-stone-600 text-stone-600 dark:text-stone-300 font-medium py-2.5 rounded-lg transition-colors text-sm">Cerrar</button>
+      </div>
+    </div>
+  </Teleport>
+
+  <!-- ── Compare modal ────────────────────────────────────── -->
+  <Teleport to="body">
+    <div
+      v-if="showCompareModal"
+      class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      @click.self="showCompareModal = false"
+    >
+      <div class="bg-white dark:bg-stone-800 rounded-2xl shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col">
+        <div class="flex items-start justify-between p-6 border-b border-stone-100 dark:border-stone-700 shrink-0">
+          <div>
+            <h2 class="text-lg font-semibold text-amber-900 dark:text-amber-400">Comparar versiones</h2>
+            <p v-if="compareSnapshot" class="text-sm text-stone-400 dark:text-stone-500 mt-0.5">
+              {{ compareSnapshot.chapterTitle }} · {{ compareSnapshot.label || 'Sin etiqueta' }} ·
+              {{ new Date(compareSnapshot.createdAt).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' }) }}
+            </p>
+          </div>
+          <button @click="showCompareModal = false" class="text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 text-xl leading-none transition-colors ml-4">✕</button>
+        </div>
+        <div v-if="loadingCompare" class="flex-1 flex items-center justify-center text-stone-400 dark:text-stone-500 py-16">
+          Cargando...
+        </div>
+        <div v-else class="flex-1 overflow-hidden flex min-h-0">
+          <div class="flex-1 flex flex-col overflow-hidden border-r border-stone-100 dark:border-stone-700">
+            <div class="px-6 py-2.5 bg-stone-50 dark:bg-stone-900/50 border-b border-stone-100 dark:border-stone-700 shrink-0">
+              <span class="text-xs font-semibold text-stone-400 uppercase tracking-wider">Versión guardada</span>
+            </div>
+            <textarea
+              :value="compareSnapshot?.content ?? ''"
+              readonly
+              class="flex-1 resize-none p-6 text-sm text-stone-600 dark:text-stone-300 bg-transparent focus:outline-none leading-relaxed"
+              style="font-family: Georgia, serif"
+            />
+          </div>
+          <div class="flex-1 flex flex-col overflow-hidden">
+            <div class="px-6 py-2.5 bg-amber-50 dark:bg-amber-900/10 border-b border-amber-100 dark:border-stone-700 shrink-0">
+              <span class="text-xs font-semibold text-amber-600 dark:text-amber-500 uppercase tracking-wider">Versión actual</span>
+            </div>
+            <textarea
+              :value="compareCurrentContent"
+              readonly
+              class="flex-1 resize-none p-6 text-sm text-stone-600 dark:text-stone-300 bg-transparent focus:outline-none leading-relaxed"
+              style="font-family: Georgia, serif"
+            />
+          </div>
+        </div>
       </div>
     </div>
   </Teleport>

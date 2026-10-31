@@ -78,6 +78,15 @@ export const sharesApi = {
     http.post(`/projects/${projectId}/shares`, { label }).then(r => r.data),
   delete: (shareId: string) => http.delete(`/shares/${shareId}`),
   comments: (shareId: string) => http.get(`/shares/${shareId}/comments`).then(r => r.data),
+  projectComments: (projectId: string) => http.get(`/projects/${projectId}/comments`).then(r => r.data),
+}
+
+export const snapshotsApi = {
+  list: (projectId: string) => http.get(`/projects/${projectId}/snapshots`).then(r => r.data),
+  get: (id: string) => http.get(`/snapshots/${id}`).then(r => r.data),
+  create: (chapterId: string, label: string) =>
+    http.post(`/chapters/${chapterId}/snapshots`, { label }).then(r => r.data),
+  delete: (id: string) => http.delete(`/snapshots/${id}`),
 }
 
 export const reviewApi = {
