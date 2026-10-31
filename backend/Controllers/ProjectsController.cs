@@ -33,7 +33,8 @@ public class ProjectsController : ControllerBase
             Title = req.Title.Trim(),
             Description = req.Description?.Trim(),
             Genre = req.Genre?.Trim(),
-            WordGoal = req.WordGoal is > 0 ? req.WordGoal : null
+            WordGoal = req.WordGoal is > 0 ? req.WordGoal : null,
+            Color = req.Color
         };
         _db.Projects.Add(project);
         await _db.SaveChangesAsync(ct);
@@ -58,6 +59,7 @@ public class ProjectsController : ControllerBase
         project.Description = req.Description?.Trim();
         project.Genre = req.Genre?.Trim();
         project.WordGoal = req.WordGoal is > 0 ? req.WordGoal : null;
+        if (req.Color is not null) project.Color = req.Color;
         project.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
         return Ok(project);
@@ -103,6 +105,21 @@ public class ProjectsController : ControllerBase
             chapters = await _db.Chapters.CountAsync(c => c.ProjectId == id, ct),
             wordCount
         });
+    }
+
+    [HttpGet("{id}/manuscript")]
+    public async Task<IActionResult> Manuscript(Guid id, CancellationToken ct)
+    {
+        var project = await _db.Projects.FindAsync([id], ct);
+        if (project is null) return NotFound();
+
+        var chapters = await _db.Chapters
+            .Where(c => c.ProjectId == id)
+            .OrderBy(c => c.Order)
+            .Select(c => new { c.Id, c.Title, c.Content, c.Order, c.WordCount })
+            .ToListAsync(ct);
+
+        return Ok(new { project.Title, project.Genre, chapters });
     }
 
     [HttpGet("{id}/export/md")]
@@ -182,4 +199,4 @@ public class ProjectsController : ControllerBase
     }
 }
 
-public record ProjectRequest(string? Title, string? Description, string? Genre, int? WordGoal);
+public record ProjectRequest(string? Title, string? Description, string? Genre, int? WordGoal, string? Color);

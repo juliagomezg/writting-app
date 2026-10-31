@@ -5,12 +5,13 @@ const http = axios.create({ baseURL: '/api' })
 export const projectsApi = {
   list: () => http.get('/projects').then(r => r.data),
   get: (id: string) => http.get(`/projects/${id}`).then(r => r.data),
-  create: (data: { title: string; description?: string; genre?: string; wordGoal?: number }) =>
+  create: (data: { title: string; description?: string; genre?: string; wordGoal?: number; color?: string }) =>
     http.post('/projects', data).then(r => r.data),
-  update: (id: string, data: { title?: string; description?: string; genre?: string; wordGoal?: number }) =>
+  update: (id: string, data: { title?: string; description?: string; genre?: string; wordGoal?: number; color?: string }) =>
     http.put(`/projects/${id}`, data).then(r => r.data),
   delete: (id: string) => http.delete(`/projects/${id}`),
   stats: (id: string) => http.get(`/projects/${id}/stats`).then(r => r.data),
+  manuscript: (id: string) => http.get(`/projects/${id}/manuscript`).then(r => r.data),
   exportTxtUrl: (id: string) => `/api/projects/${id}/export/txt`,
   exportMdUrl: (id: string) => `/api/projects/${id}/export/md`,
 }

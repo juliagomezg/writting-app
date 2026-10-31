@@ -15,10 +15,21 @@ const lastProject = computed(() =>
 )
 
 const showNew = ref(false)
-const form = ref({ title: '', description: '', genre: '', wordGoal: '' })
+const form = ref({ title: '', description: '', genre: '', wordGoal: '', color: '' })
 const saving = ref(false)
 const editingId = ref<string | null>(null)
-const editForm = ref({ title: '', description: '', genre: '', wordGoal: '' })
+const editForm = ref({ title: '', description: '', genre: '', wordGoal: '', color: '' })
+
+const PROJECT_COLORS = [
+  { label: 'Ámbar', value: '#b45309' },
+  { label: 'Esmeralda', value: '#047857' },
+  { label: 'Azul', value: '#1d4ed8' },
+  { label: 'Violeta', value: '#7c3aed' },
+  { label: 'Rosa', value: '#be185d' },
+  { label: 'Naranja', value: '#c2410c' },
+  { label: 'Cian', value: '#0e7490' },
+  { label: 'Piedra', value: '#57534e' },
+]
 
 onMounted(() => store.fetchAll())
 
@@ -31,8 +42,9 @@ async function createProject() {
       description: form.value.description || undefined,
       genre: form.value.genre || undefined,
       wordGoal: form.value.wordGoal ? parseInt(form.value.wordGoal) : undefined,
+      color: form.value.color || undefined,
     })
-    form.value = { title: '', description: '', genre: '', wordGoal: '' }
+    form.value = { title: '', description: '', genre: '', wordGoal: '', color: '' }
     showNew.value = false
     router.push(`/project/${project.id}`)
   } finally {
@@ -40,13 +52,14 @@ async function createProject() {
   }
 }
 
-function startEdit(p: { id: string; title: string; description?: string; genre?: string; wordGoal?: number }) {
+function startEdit(p: { id: string; title: string; description?: string; genre?: string; wordGoal?: number; color?: string }) {
   editingId.value = p.id
   editForm.value = {
     title: p.title,
     description: p.description ?? '',
     genre: p.genre ?? '',
     wordGoal: p.wordGoal ? String(p.wordGoal) : '',
+    color: p.color ?? '',
   }
 }
 
@@ -57,6 +70,7 @@ async function saveEdit() {
     description: editForm.value.description || undefined,
     genre: editForm.value.genre || undefined,
     wordGoal: editForm.value.wordGoal ? parseInt(editForm.value.wordGoal) : undefined,
+    color: editForm.value.color || undefined,
   })
   editingId.value = null
 }
@@ -184,6 +198,21 @@ const genres = ['Novela', 'Cuento', 'Poesía', 'Crónica', 'Ensayo', 'Guión', '
                 class="w-full border border-amber-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-amber-500 resize-none"
                 placeholder="Descripción"
               />
+              <div class="flex items-center gap-2 flex-wrap">
+                <button
+                  @click="editForm.color = ''"
+                  class="w-6 h-6 rounded-full border-2 transition-all"
+                  :class="!editForm.color ? 'border-amber-500 scale-110' : 'border-stone-200 dark:border-stone-600'"
+                  style="background: #e7e5e4"
+                />
+                <button
+                  v-for="c in PROJECT_COLORS" :key="c.value"
+                  @click="editForm.color = c.value"
+                  class="w-6 h-6 rounded-full border-2 transition-all hover:scale-110"
+                  :class="editForm.color === c.value ? 'border-amber-500 scale-110' : 'border-transparent'"
+                  :style="{ background: c.value }"
+                />
+              </div>
               <input
                 v-model="editForm.wordGoal"
                 type="number"
@@ -199,6 +228,8 @@ const genres = ['Novela', 'Cuento', 'Poesía', 'Crónica', 'Ensayo', 'Guión', '
 
             <!-- View mode -->
             <div v-else>
+              <!-- Color accent bar -->
+              <div v-if="p.color" class="h-1.5 w-full" :style="{ background: p.color }" />
               <div
                 class="p-5 cursor-pointer"
                 @click="router.push(`/project/${p.id}`)"
@@ -282,6 +313,26 @@ const genres = ['Novela', 'Cuento', 'Poesía', 'Crónica', 'Ensayo', 'Guión', '
                 class="w-full border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-2.5 focus:outline-none focus:border-amber-500 resize-none transition-colors"
                 placeholder="¿De qué trata tu historia?"
               />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-stone-600 dark:text-stone-300 mb-1">Color del proyecto <span class="text-stone-400 dark:text-stone-500 font-normal">(opcional)</span></label>
+              <div class="flex items-center gap-2 flex-wrap">
+                <button
+                  @click="form.color = ''"
+                  class="w-7 h-7 rounded-full border-2 transition-all"
+                  :class="!form.color ? 'border-amber-500 scale-110' : 'border-stone-200 dark:border-stone-600'"
+                  style="background: #e7e5e4"
+                  title="Sin color"
+                />
+                <button
+                  v-for="c in PROJECT_COLORS" :key="c.value"
+                  @click="form.color = c.value"
+                  class="w-7 h-7 rounded-full border-2 transition-all hover:scale-110"
+                  :class="form.color === c.value ? 'border-amber-500 scale-110' : 'border-transparent'"
+                  :style="{ background: c.value }"
+                  :title="c.label"
+                />
+              </div>
             </div>
             <div>
               <label class="block text-sm font-medium text-stone-600 dark:text-stone-300 mb-1">Meta de palabras <span class="text-stone-400 dark:text-stone-500 font-normal">(opcional)</span></label>

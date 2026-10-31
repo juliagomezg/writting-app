@@ -384,6 +384,8 @@ async function loadProject() {
   project.value = await projectsApi.get(projectId.value)
   stats.value = await projectsApi.stats(projectId.value)
   await loadChapters()
+  sessionStartWords.value = totalProjectWords.value
+  loadDailyGoal()
 }
 
 async function refreshStats() {
@@ -396,6 +398,44 @@ const onboardingDone = ref(false)
 function dismissOnboarding() {
   onboardingDone.value = true
   localStorage.setItem(`onboarded-${projectId.value}`, 'true')
+}
+
+// ── Manuscript ────────────────────────────────────────
+const showManuscript = ref(false)
+const manuscriptData = ref<any>(null)
+const loadingManuscript = ref(false)
+
+async function openManuscript() {
+  showManuscript.value = true
+  loadingManuscript.value = true
+  try {
+    manuscriptData.value = await projectsApi.manuscript(projectId.value)
+  } finally {
+    loadingManuscript.value = false
+  }
+}
+
+// ── Daily progress ─────────────────────────────────────
+const sessionStartWords = ref(0)
+const wordsAddedThisSession = computed(() =>
+  Math.max(0, totalProjectWords.value - sessionStartWords.value)
+)
+
+const DAILY_GOAL_KEY = computed(() => `daily-goal-${projectId.value}`)
+const dailyGoal = ref(0)
+const showDailyGoalInput = ref(false)
+const dailyGoalInput = ref('')
+
+function loadDailyGoal() {
+  const v = parseInt(localStorage.getItem(DAILY_GOAL_KEY.value) ?? '0')
+  dailyGoal.value = isNaN(v) ? 0 : v
+}
+
+function saveDailyGoal() {
+  const v = parseInt(dailyGoalInput.value)
+  dailyGoal.value = isNaN(v) || v <= 0 ? 0 : v
+  localStorage.setItem(DAILY_GOAL_KEY.value, String(dailyGoal.value))
+  showDailyGoalInput.value = false
 }
 
 // ── Writing ──────────────────────────────────────────────
@@ -1095,6 +1135,25 @@ const tabs = [
                   class="text-xs font-medium transition-colors border px-2.5 py-1 rounded-lg text-stone-400 dark:text-stone-600 border-stone-200 dark:border-stone-700 hover:text-stone-600 dark:hover:text-stone-400"
                   title="Modo enfoque (Esc para salir)"
                 >⛶ Enfoque</button>
+                <button
+                  @click="openManuscript"
+                  class="text-xs font-medium transition-colors border px-2.5 py-1 rounded-lg text-stone-400 dark:text-stone-600 border-stone-200 dark:border-stone-700 hover:text-stone-600 dark:hover:text-stone-400"
+                  title="Leer manuscrito completo"
+                >📖 Leer</button>
+                <button
+                  v-if="wordsAddedThisSession > 0 || dailyGoal > 0"
+                  @click="showDailyGoalInput = !showDailyGoalInput"
+                  class="text-xs font-medium transition-colors border px-2.5 py-1 rounded-lg"
+                  :class="wordsAddedThisSession >= dailyGoal && dailyGoal > 0
+                    ? 'text-emerald-600 dark:text-emerald-500 border-emerald-200 dark:border-emerald-800'
+                    : wordsAddedThisSession > 0
+                      ? 'text-amber-600 dark:text-amber-500 border-amber-200 dark:border-amber-800'
+                      : 'text-stone-400 dark:text-stone-600 border-stone-200 dark:border-stone-700'"
+                  title="Progreso de hoy"
+                >
+                  <span v-if="wordsAddedThisSession > 0">+{{ wordsAddedThisSession.toLocaleString() }} hoy</span>
+                  <span v-else>Meta diaria</span>
+                </button>
               </div>
             </div>
 
@@ -1182,6 +1241,49 @@ const tabs = [
                 class="bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
               >{{ savingVersion ? '...' : 'Guardar versión' }}</button>
               <button @click="showSaveVersion = false" class="text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 text-lg leading-none transition-colors">✕</button>
+            </div>
+
+            <!-- Daily goal panel -->
+            <div v-if="showDailyGoalInput" class="bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl p-4 shrink-0 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-stone-500 dark:text-stone-400">Meta de palabras para hoy</span>
+                <button @click="showDailyGoalInput = false" class="text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 text-sm transition-colors leading-none">✕</button>
+              </div>
+              <div v-if="dailyGoal > 0" class="space-y-1">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-stone-500 dark:text-stone-400">{{ wordsAddedThisSession.toLocaleString() }} / {{ dailyGoal.toLocaleString() }} palabras esta sesión</span>
+                  <span :class="wordsAddedThisSession >= dailyGoal ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-stone-400'">
+                    {{ wordsAddedThisSession >= dailyGoal ? '¡Meta lograda! 🎉' : Math.round((wordsAddedThisSession / dailyGoal) * 100) + '%' }}
+                  </span>
+                </div>
+                <div class="w-full h-1.5 bg-stone-200 dark:bg-stone-700 rounded-full overflow-hidden">
+                  <div
+                    class="h-full rounded-full transition-all"
+                    :class="wordsAddedThisSession >= dailyGoal ? 'bg-emerald-500' : 'bg-amber-500'"
+                    :style="{ width: Math.min(100, dailyGoal > 0 ? (wordsAddedThisSession / dailyGoal) * 100 : 0) + '%' }"
+                  />
+                </div>
+              </div>
+              <div class="flex gap-2 items-center">
+                <input
+                  v-model="dailyGoalInput"
+                  type="number"
+                  min="1"
+                  class="flex-1 border border-stone-200 dark:border-stone-600 dark:bg-stone-700 dark:text-stone-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-amber-500"
+                  :placeholder="dailyGoal > 0 ? `Meta actual: ${dailyGoal}` : 'Ej: 500'"
+                  @keydown.enter="saveDailyGoal"
+                  @keydown.escape="showDailyGoalInput = false"
+                />
+                <button
+                  @click="saveDailyGoal"
+                  class="bg-amber-700 hover:bg-amber-800 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
+                >{{ dailyGoal > 0 ? 'Cambiar' : 'Fijar meta' }}</button>
+                <button
+                  v-if="dailyGoal > 0"
+                  @click="dailyGoalInput = '0'; saveDailyGoal()"
+                  class="text-xs text-stone-400 hover:text-red-500 transition-colors whitespace-nowrap"
+                >Quitar</button>
+              </div>
             </div>
 
             <!-- Starters panel -->
@@ -1970,6 +2072,63 @@ const tabs = [
 
           <div v-else-if="!searchQuery.trim()" class="px-5 py-6 text-xs text-stone-400 dark:text-stone-500 text-center">
             Escribe al menos 2 caracteres para buscar en capítulos, notas, personajes y referencias.
+          </div>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+
+  <!-- ── Manuscript reading overlay ───────────────────────── -->
+  <Teleport to="body">
+    <div
+      v-if="showManuscript"
+      class="fixed inset-0 bg-stone-950/97 flex flex-col z-50"
+      @keydown.escape.window="showManuscript = false"
+    >
+      <!-- Header -->
+      <div class="flex items-center justify-between px-8 py-4 border-b border-stone-800 shrink-0">
+        <div>
+          <h2 class="text-lg font-semibold text-stone-100">{{ manuscriptData?.title }}</h2>
+          <p v-if="manuscriptData?.genre" class="text-sm text-stone-500 mt-0.5">{{ manuscriptData.genre }}</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <button
+            @click="downloadTxt()"
+            class="text-sm text-stone-400 hover:text-stone-200 transition-colors flex items-center gap-1.5 border border-stone-700 hover:border-stone-500 px-3 py-1.5 rounded-lg"
+          >
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+            </svg>
+            Descargar .txt
+          </button>
+          <button
+            @click="showManuscript = false"
+            class="text-stone-400 hover:text-stone-100 transition-colors border border-stone-700 hover:border-stone-500 px-3 py-1.5 rounded-lg text-sm"
+          >✕ Cerrar</button>
+        </div>
+      </div>
+      <!-- Body -->
+      <div class="flex-1 overflow-y-auto">
+        <div v-if="loadingManuscript" class="flex items-center justify-center h-full text-stone-500 text-sm">
+          Cargando...
+        </div>
+        <div v-else-if="manuscriptData" class="max-w-2xl mx-auto px-8 py-14">
+          <div
+            v-for="ch in manuscriptData.chapters"
+            :key="ch.id"
+            class="mb-20"
+          >
+            <h3 class="text-base font-semibold text-stone-500 mb-8 pb-4 border-b border-stone-800 tracking-wide">
+              {{ ch.order }}. {{ ch.title }}
+              <span v-if="ch.wordCount" class="ml-3 text-xs text-stone-700 font-normal">{{ ch.wordCount.toLocaleString() }} pal.</span>
+            </h3>
+            <div
+              class="text-stone-300 whitespace-pre-wrap"
+              style="font-family: Georgia, 'Times New Roman', serif; font-size: 1.0625rem; line-height: 1.9;"
+            >{{ ch.content || '' }}</div>
+          </div>
+          <div v-if="!manuscriptData.chapters?.length" class="text-center text-stone-600 py-16 text-sm">
+            No hay capítulos con contenido todavía.
           </div>
         </div>
       </div>
