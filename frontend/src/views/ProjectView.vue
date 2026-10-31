@@ -73,6 +73,55 @@ const autoSaveTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
 let savedFeedbackTimeout: ReturnType<typeof setTimeout> | null = null
 const newChapterTitle = ref('')
 const showNewChapter = ref(false)
+const showStarters = ref(false)
+const currentStarters = ref<string[]>([])
+
+const allStarters = [
+  'La primera vez que lo vio, supo que nada volvería a ser igual.',
+  'Era medianoche y alguien tocaba la puerta.',
+  'Llevaba tres años sin hablar con su hermano cuando llegó la carta.',
+  'La ciudad entera olía a lluvia esa mañana.',
+  'Encontró el diario escondido detrás del espejo.',
+  'Nunca pensó que mentir una vez le costaría tanto.',
+  'El tren partía en veinte minutos y ella todavía no sabía si subirse.',
+  'Había algo extraño en los ojos de su vecino nuevo.',
+  'La foto en el cajón mostraba una cara que no reconocía.',
+  'Todo empezó con una apuesta que nunca debieron hacer.',
+  'Le dijeron que el lugar estaba abandonado desde hacía años.',
+  'El último mensaje que recibió decía solo: "Lo sé todo."',
+  'Mientras ordenaba la casa de su abuela, encontró algo inesperado.',
+  'Nunca había tenido miedo de la oscuridad... hasta esa noche.',
+  'La voz al teléfono sonaba exactamente igual a la suya.',
+  'Había sobrevivido cosas peores. O eso se decía a sí misma.',
+  'El mercado olía a especias y a secretos.',
+  'Cuando llegó al final del camino, no había vuelta atrás.',
+  'Le prometió que no le contaría a nadie.',
+  'La lluvia cayó por tres días seguidos, como si el cielo también estuviera de luto.',
+  'Tenía exactamente cinco minutos para decidir el resto de su vida.',
+  'El niño señaló hacia la esquina y preguntó: "¿Por qué nos sigue?"',
+  'Después de años de silencio, ella escribió una sola línea.',
+  'La herencia no era dinero. Era mucho más complicado que eso.',
+  'El café estaba igual que siempre. Él, no.',
+  'Nadie creyó su historia. Eso fue lo que más le dolió.',
+  'Las flores en el umbral aparecieron cada lunes durante un mes.',
+  'Había un mapa dibujado en el fondo de la caja.',
+  'La música sonó y todos en la habitación dejaron de respirar.',
+  'Su mejor amiga le dijo la verdad después de diez años.',
+]
+
+function openStarters() {
+  const shuffled = [...allStarters].sort(() => Math.random() - 0.5)
+  currentStarters.value = shuffled.slice(0, 4)
+  showStarters.value = true
+}
+
+function useStarter(prompt: string) {
+  chapterContent.value = chapterContent.value.trim()
+    ? chapterContent.value + '\n\n' + prompt + ' '
+    : prompt + ' '
+  showStarters.value = false
+  onContentChange()
+}
 
 // ── Notes ────────────────────────────────────────────────
 const notes = ref<any[]>([])
@@ -644,8 +693,35 @@ const tabs = [
                   class="text-xs text-red-500 hover:text-red-700 font-medium underline"
                 >Error al guardar · Reintentar</button>
                 <span class="text-xs text-stone-300 dark:text-stone-600">{{ wordCount.toLocaleString() }} palabras</span>
+                <button
+                  @click="showStarters ? showStarters = false : openStarters()"
+                  class="text-xs text-amber-600 dark:text-amber-500 hover:text-amber-800 dark:hover:text-amber-400 font-medium transition-colors border border-amber-200 dark:border-amber-800 hover:border-amber-400 dark:hover:border-amber-600 px-2.5 py-1 rounded-lg"
+                  title="Sugerencias para empezar"
+                >✨ Inspiración</button>
               </div>
             </div>
+
+            <!-- Starters panel -->
+            <div v-if="showStarters" class="bg-amber-50 dark:bg-stone-800 border border-amber-200 dark:border-stone-700 rounded-xl p-4 shrink-0">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-semibold text-amber-700 dark:text-amber-500 uppercase tracking-wider">¿Por dónde empezar?</span>
+                <button
+                  @click="openStarters"
+                  class="text-xs text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 transition-colors"
+                >Ver otros →</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  v-for="(s, i) in currentStarters"
+                  :key="i"
+                  @click="useStarter(s)"
+                  class="text-left text-sm text-stone-600 dark:text-stone-300 bg-white dark:bg-stone-700 hover:bg-amber-100 dark:hover:bg-stone-600 border border-amber-100 dark:border-stone-600 rounded-lg px-3 py-2.5 transition-colors leading-snug"
+                >
+                  {{ s }}
+                </button>
+              </div>
+            </div>
+
             <textarea
               v-model="chapterContent"
               @input="onContentChange"
