@@ -7,11 +7,50 @@ import { useDarkMode } from '../composables/useDarkMode'
 
 const { dark, toggle: toggleDark } = useDarkMode()
 
-function downloadExport(projectId: string) {
+// ── Share / Export ─────────────────────────────────────
+const showShareMenu = ref(false)
+const copyFeedback = ref(false)
+const canShareNative = typeof navigator !== 'undefined' && !!navigator.share
+
+function downloadTxt() {
+  triggerDownload(projectsApi.exportTxtUrl(projectId.value))
+  showShareMenu.value = false
+}
+
+function downloadMd() {
+  triggerDownload(projectsApi.exportMdUrl(projectId.value))
+  showShareMenu.value = false
+}
+
+function triggerDownload(url: string) {
   const a = document.createElement('a')
-  a.href = projectsApi.exportTxtUrl(projectId)
+  a.href = url
   a.download = ''
   a.click()
+}
+
+async function copyAllText() {
+  const res = await fetch(projectsApi.exportTxtUrl(projectId.value))
+  const text = await res.text()
+  await navigator.clipboard.writeText(text)
+  copyFeedback.value = true
+  showShareMenu.value = false
+  setTimeout(() => { copyFeedback.value = false }, 2500)
+}
+
+async function shareNative() {
+  const res = await fetch(projectsApi.exportTxtUrl(projectId.value))
+  const blob = await res.blob()
+  const title = project.value?.title ?? 'proyecto'
+  const file = new File([blob], `${title}.txt`, { type: 'text/plain' })
+  showShareMenu.value = false
+  try {
+    if ((navigator as any).canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title })
+    } else {
+      await navigator.share({ title, text: await blob.text() })
+    }
+  } catch { /* user cancelled */ }
 }
 
 const route = useRoute()
@@ -398,6 +437,67 @@ const tabs = [
         <span><strong class="text-stone-600 dark:text-stone-300">{{ stats.chapters }}</strong> caps.</span>
         <span><strong class="text-stone-600 dark:text-stone-300">{{ stats.characters }}</strong> personajes</span>
       </div>
+      <!-- Share / Export menu -->
+      <div class="relative shrink-0">
+        <button
+          @click="showShareMenu = !showShareMenu"
+          class="flex items-center gap-1.5 text-sm font-medium text-stone-500 dark:text-stone-400 hover:text-amber-700 dark:hover:text-amber-400 hover:bg-stone-100 dark:hover:bg-stone-800 px-3 py-1.5 rounded-lg transition-colors"
+          :class="copyFeedback ? '!text-emerald-600 dark:!text-emerald-400' : ''"
+        >
+          <svg v-if="!copyFeedback" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/>
+          </svg>
+          <svg v-else class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
+          </svg>
+          <span class="hidden sm:inline">{{ copyFeedback ? '¡Copiado!' : 'Compartir' }}</span>
+        </button>
+
+        <!-- Dropdown -->
+        <div
+          v-if="showShareMenu"
+          class="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl shadow-lg overflow-hidden z-50"
+        >
+          <button
+            @click="copyAllText"
+            class="w-full flex items-center gap-3 px-4 py-3 text-sm text-stone-700 dark:text-stone-200 hover:bg-amber-50 dark:hover:bg-stone-700 transition-colors text-left"
+          >
+            <svg class="w-4 h-4 text-stone-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/>
+            </svg>
+            Copiar todo el texto
+          </button>
+          <button
+            @click="downloadTxt"
+            class="w-full flex items-center gap-3 px-4 py-3 text-sm text-stone-700 dark:text-stone-200 hover:bg-amber-50 dark:hover:bg-stone-700 transition-colors text-left border-t border-stone-100 dark:border-stone-700"
+          >
+            <svg class="w-4 h-4 text-stone-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+            </svg>
+            Descargar .txt
+          </button>
+          <button
+            @click="downloadMd"
+            class="w-full flex items-center gap-3 px-4 py-3 text-sm text-stone-700 dark:text-stone-200 hover:bg-amber-50 dark:hover:bg-stone-700 transition-colors text-left border-t border-stone-100 dark:border-stone-700"
+          >
+            <svg class="w-4 h-4 text-stone-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            Descargar .md <span class="text-xs text-stone-400 ml-auto">NotebookLM</span>
+          </button>
+          <button
+            v-if="canShareNative"
+            @click="shareNative"
+            class="w-full flex items-center gap-3 px-4 py-3 text-sm text-stone-700 dark:text-stone-200 hover:bg-amber-50 dark:hover:bg-stone-700 transition-colors text-left border-t border-stone-100 dark:border-stone-700"
+          >
+            <svg class="w-4 h-4 text-stone-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/>
+            </svg>
+            Compartir... <span class="text-xs text-stone-400 ml-auto">Drive, etc.</span>
+          </button>
+        </div>
+      </div>
+
       <!-- Dark mode toggle -->
       <button
         @click="toggleDark"
@@ -439,7 +539,7 @@ const tabs = [
             <span class="text-stone-300 text-xs font-semibold uppercase tracking-wider">Capítulos</span>
             <div class="flex items-center gap-2">
               <button
-                @click="downloadExport(projectId)"
+                @click="downloadTxt()"
                 class="text-stone-500 hover:text-stone-300 transition-colors"
                 title="Exportar como .txt"
               >
@@ -765,6 +865,11 @@ const tabs = [
 
     </div>
   </div>
+
+  <!-- Share menu backdrop -->
+  <Teleport to="body">
+    <div v-if="showShareMenu" class="fixed inset-0 z-40" @click="showShareMenu = false" />
+  </Teleport>
 
   <!-- ── Note modal ─────────────────────────────────────── -->
   <Teleport to="body">

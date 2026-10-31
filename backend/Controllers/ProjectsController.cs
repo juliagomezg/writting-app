@@ -105,6 +105,41 @@ public class ProjectsController : ControllerBase
         });
     }
 
+    [HttpGet("{id}/export/md")]
+    public async Task<IActionResult> ExportMd(Guid id, CancellationToken ct)
+    {
+        var project = await _db.Projects.FindAsync([id], ct);
+        if (project is null) return NotFound();
+
+        var chapters = await _db.Chapters
+            .Where(c => c.ProjectId == id)
+            .OrderBy(c => c.Order)
+            .ToListAsync(ct);
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"# {project.Title}");
+        var meta = new[] { project.Genre, project.Description }
+            .Where(s => !string.IsNullOrWhiteSpace(s));
+        if (meta.Any()) sb.AppendLine(string.Join(" · ", meta));
+        sb.AppendLine();
+
+        foreach (var ch in chapters)
+        {
+            sb.AppendLine($"## Capítulo {ch.Order}: {ch.Title}");
+            sb.AppendLine();
+            if (!string.IsNullOrWhiteSpace(ch.Content))
+                sb.AppendLine(ch.Content);
+            sb.AppendLine();
+            sb.AppendLine("---");
+            sb.AppendLine();
+        }
+
+        var safeTitle = string.Concat(project.Title.Where(c => !Path.GetInvalidFileNameChars().Contains(c)));
+        if (string.IsNullOrWhiteSpace(safeTitle)) safeTitle = "proyecto";
+
+        return File(Encoding.UTF8.GetBytes(sb.ToString()), "text/markdown; charset=utf-8", $"{safeTitle}.md");
+    }
+
     [HttpGet("{id}/export/txt")]
     public async Task<IActionResult> ExportTxt(Guid id, CancellationToken ct)
     {

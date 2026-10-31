@@ -12,6 +12,7 @@ export const projectsApi = {
   delete: (id: string) => http.delete(`/projects/${id}`),
   stats: (id: string) => http.get(`/projects/${id}/stats`).then(r => r.data),
   exportTxtUrl: (id: string) => `/api/projects/${id}/export/txt`,
+  exportMdUrl: (id: string) => `/api/projects/${id}/export/md`,
 }
 
 export const notesApi = {
