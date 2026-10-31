@@ -1,12 +1,18 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectsStore } from '../stores/projects'
 import { useDarkMode } from '../composables/useDarkMode'
+import { useWritingStreak } from '../composables/useWritingStreak'
 
 const router = useRouter()
 const store = useProjectsStore()
 const { dark, toggle: toggleDark } = useDarkMode()
+const { streak, wroteToday } = useWritingStreak()
+
+const lastProject = computed(() =>
+  store.projects.length > 0 ? store.projects[0] : null
+)
 
 const showNew = ref(false)
 const form = ref({ title: '', description: '', genre: '', wordGoal: '' })
@@ -116,6 +122,41 @@ const genres = ['Novela', 'Cuento', 'Poesía', 'Crónica', 'Ensayo', 'Guión', '
 
       <!-- Projects grid -->
       <div v-else>
+        <!-- Streak banner -->
+        <div v-if="streak >= 1" class="mb-6 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 rounded-xl px-5 py-4 flex items-center gap-4">
+          <div class="text-3xl shrink-0">🔥</div>
+          <div class="flex-1 min-w-0">
+            <div class="font-semibold text-amber-900 dark:text-amber-400 text-sm">
+              <template v-if="streak === 1 && wroteToday">¡Escribiste hoy! Buen comienzo.</template>
+              <template v-else-if="streak === 1">Escribiste ayer — escribe hoy para empezar una racha.</template>
+              <template v-else>{{ streak }} días seguidos escribiendo</template>
+            </div>
+            <div class="text-xs text-amber-700/70 dark:text-amber-500/70 mt-0.5">
+              <template v-if="streak >= 7">¡Eso es una semana completa! Eres escritor/a de verdad.</template>
+              <template v-else-if="streak >= 3">Cada día que escribes construyes el hábito.</template>
+              <template v-else>Escribe hoy para mantener la racha.</template>
+            </div>
+          </div>
+          <button
+            v-if="lastProject"
+            @click="router.push(`/project/${lastProject.id}`)"
+            class="bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >Continuar →</button>
+        </div>
+
+        <!-- "Continuar" featured card when no streak yet -->
+        <div v-else-if="lastProject" class="mb-6 bg-white dark:bg-stone-800 border border-amber-100 dark:border-stone-700 rounded-xl px-5 py-4 flex items-center gap-4 shadow-sm">
+          <div class="flex-1 min-w-0">
+            <div class="text-xs font-medium text-stone-400 dark:text-stone-500 mb-1">Continuar donde lo dejaste</div>
+            <div class="font-semibold text-stone-800 dark:text-stone-100 truncate">{{ lastProject.title }}</div>
+            <div v-if="lastProject.genre" class="text-xs text-amber-600 dark:text-amber-400 mt-0.5">{{ lastProject.genre }}</div>
+          </div>
+          <button
+            @click="router.push(`/project/${lastProject.id}`)"
+            class="bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors shrink-0"
+          >Abrir →</button>
+        </div>
+
         <h1 class="text-2xl font-semibold text-amber-900 dark:text-amber-400 mb-6">Mis proyectos</h1>
         <div v-if="store.loading" class="text-stone-400 py-10 text-center">Cargando...</div>
         <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">

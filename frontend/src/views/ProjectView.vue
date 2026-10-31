@@ -1,13 +1,29 @@
 <script setup lang="ts">
-import { ref, onMounted, watch, computed } from 'vue'
+import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { projectsApi, notesApi, charactersApi, referencesApi, chaptersApi, audioApi, sharesApi, snapshotsApi } from '../services/api'
 import type { CharacterPayload, ReferencePayload } from '../services/api'
 import { useDarkMode } from '../composables/useDarkMode'
 import { useEditorPrefs, FONTS, SIZES, BG_COLORS, LINE_HEIGHTS } from '../composables/useEditorPrefs'
+import { useWritingStreak } from '../composables/useWritingStreak'
 
 const { dark, toggle: toggleDark } = useDarkMode()
 const { prefs: editorPrefs, isDarkBg } = useEditorPrefs()
+const { streak, recordToday } = useWritingStreak()
+
+// ── Focus mode ─────────────────────────────────────────
+const focusMode = ref(false)
+
+function toggleFocus() {
+  focusMode.value = !focusMode.value
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && focusMode.value) focusMode.value = false
+}
+
+onMounted(() => document.addEventListener('keydown', onKeydown))
+onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 const showEditorPrefs = ref(false)
 
 // ── Share / Export ─────────────────────────────────────
@@ -367,6 +383,7 @@ async function flushSave() {
     }
     saveStatus.value = 'saved'
     savedFeedbackTimeout = setTimeout(() => { saveStatus.value = 'idle' }, 2500)
+    recordToday()
   } catch {
     saveStatus.value = 'error'
   }
@@ -591,6 +608,46 @@ async function deleteAudio(id: string) {
   await refreshStats()
 }
 
+// ── Story structure ────────────────────────────────────
+const showStructureModal = ref(false)
+const creatingStructure = ref(false)
+
+const STRUCTURES = [
+  {
+    key: '3acts',
+    label: '3 Actos',
+    description: 'La estructura clásica de toda historia.',
+    chapters: ['Acto 1 — Introducción', 'Acto 2 — Nudo', 'Acto 3 — Desenlace'],
+  },
+  {
+    key: 'hero',
+    label: 'Viaje del héroe',
+    description: 'El arco clásico del protagonista que cambia.',
+    chapters: ['El mundo ordinario', 'La llamada a la aventura', 'La prueba', 'La transformación', 'El regreso'],
+  },
+  {
+    key: 'short',
+    label: 'Cuento corto',
+    description: 'Estructura mínima para una historia breve.',
+    chapters: ['Inicio — el gancho', 'Desarrollo — la tensión', 'Cierre — el giro o resolución'],
+  },
+]
+
+async function applyStructure(structure: typeof STRUCTURES[0]) {
+  creatingStructure.value = true
+  try {
+    for (const title of structure.chapters) {
+      const ch = await chaptersApi.create(projectId.value, { title })
+      chapters.value.push(ch)
+    }
+    await refreshStats()
+    showStructureModal.value = false
+    if (chapters.value.length > 0) await selectChapter(chapters.value[0])
+  } finally {
+    creatingStructure.value = false
+  }
+}
+
 const tabs = [
   { key: 'writing', label: 'Escritura', icon: '✍️' },
   { key: 'notes', label: 'Notas', icon: '📝' },
@@ -604,7 +661,7 @@ const tabs = [
 <template>
   <div class="h-screen flex flex-col bg-stone-50 dark:bg-stone-950 transition-colors">
     <!-- Top bar -->
-    <header class="bg-white dark:bg-stone-900 border-b border-amber-200 dark:border-stone-700 px-6 py-3 flex items-center gap-4 shrink-0">
+    <header v-show="!focusMode" class="bg-white dark:bg-stone-900 border-b border-amber-200 dark:border-stone-700 px-6 py-3 flex items-center gap-4 shrink-0">
       <button @click="router.push('/')" class="text-stone-400 hover:text-amber-700 dark:hover:text-amber-500 transition-colors">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
@@ -723,7 +780,7 @@ const tabs = [
     </header>
 
     <!-- Tabs -->
-    <nav class="bg-white dark:bg-stone-900 border-b border-amber-100 dark:border-stone-700 px-6 flex gap-1 shrink-0">
+    <nav v-show="!focusMode" class="bg-white dark:bg-stone-900 border-b border-amber-100 dark:border-stone-700 px-6 flex gap-1 shrink-0">
       <button
         v-for="t in tabs"
         :key="t.key"
@@ -743,10 +800,19 @@ const tabs = [
       <!-- ── Writing tab ─────────────────────────────── -->
       <div v-if="tab === 'writing'" class="h-full flex">
         <!-- Chapter sidebar -->
-        <div class="w-60 bg-stone-800 dark:bg-stone-900 flex flex-col shrink-0 border-r border-stone-700">
+        <div v-show="!focusMode" class="w-60 bg-stone-800 dark:bg-stone-900 flex flex-col shrink-0 border-r border-stone-700">
           <div class="p-4 border-b border-stone-700 flex items-center justify-between">
             <span class="text-stone-300 text-xs font-semibold uppercase tracking-wider">Capítulos</span>
             <div class="flex items-center gap-2">
+              <button
+                @click="showStructureModal = true"
+                class="text-stone-500 hover:text-amber-400 transition-colors"
+                title="Usar plantilla de estructura"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10M4 18h6"/>
+                </svg>
+              </button>
               <button
                 @click="downloadTxt()"
                 class="text-stone-500 hover:text-stone-300 transition-colors"
@@ -885,7 +951,22 @@ const tabs = [
                       : 'text-stone-400 dark:text-stone-600 border-stone-200 dark:border-stone-700 hover:text-stone-600 dark:hover:text-stone-400'"
                   title="Guardar versión"
                 >{{ savedVersionFeedback ? '✓ Versión guardada' : '📷 Versión' }}</button>
+                <button
+                  @click="toggleFocus"
+                  class="text-xs font-medium transition-colors border px-2.5 py-1 rounded-lg text-stone-400 dark:text-stone-600 border-stone-200 dark:border-stone-700 hover:text-stone-600 dark:hover:text-stone-400"
+                  title="Modo enfoque (Esc para salir)"
+                >⛶ Enfoque</button>
               </div>
+            </div>
+
+            <!-- Focus mode exit bar -->
+            <div v-if="focusMode" class="flex items-center justify-between shrink-0 py-1">
+              <span v-if="streak >= 2" class="text-xs text-amber-600 dark:text-amber-500 font-medium">🔥 {{ streak }} días seguidos</span>
+              <span v-else class="text-xs text-stone-400"></span>
+              <button
+                @click="focusMode = false"
+                class="text-xs text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 transition-colors border border-stone-200 dark:border-stone-700 px-2.5 py-1 rounded-lg"
+              >Esc — Salir del enfoque</button>
             </div>
 
             <!-- Editor prefs panel -->
@@ -1516,6 +1597,40 @@ const tabs = [
             />
           </div>
         </div>
+      </div>
+    </div>
+  </Teleport>
+
+  <!-- ── Story structure modal ─────────────────────────── -->
+  <Teleport to="body">
+    <div
+      v-if="showStructureModal"
+      class="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      @click.self="showStructureModal = false"
+    >
+      <div class="bg-white dark:bg-stone-800 rounded-2xl shadow-xl w-full max-w-md p-6">
+        <h2 class="text-lg font-semibold text-amber-900 dark:text-amber-400 mb-1">Usar una estructura</h2>
+        <p class="text-sm text-stone-400 dark:text-stone-500 mb-5">Elige una plantilla y se crearán los capítulos con los nombres de cada etapa. Puedes renombrarlos después.</p>
+        <div class="space-y-3">
+          <button
+            v-for="s in STRUCTURES"
+            :key="s.key"
+            @click="applyStructure(s)"
+            :disabled="creatingStructure"
+            class="w-full text-left border border-stone-200 dark:border-stone-600 rounded-xl p-4 hover:border-amber-400 dark:hover:border-amber-600 hover:bg-amber-50 dark:hover:bg-stone-700 transition-colors disabled:opacity-50"
+          >
+            <div class="font-medium text-stone-700 dark:text-stone-200 text-sm">{{ s.label }}</div>
+            <div class="text-xs text-stone-400 dark:text-stone-500 mt-0.5 mb-2">{{ s.description }}</div>
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                v-for="(ch, i) in s.chapters"
+                :key="i"
+                class="text-xs bg-stone-100 dark:bg-stone-700 text-stone-500 dark:text-stone-400 px-2 py-0.5 rounded-full"
+              >{{ ch }}</span>
+            </div>
+          </button>
+        </div>
+        <button @click="showStructureModal = false" class="mt-4 w-full bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 dark:hover:bg-stone-600 text-stone-600 dark:text-stone-300 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
       </div>
     </div>
   </Teleport>
