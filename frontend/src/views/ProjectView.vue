@@ -197,9 +197,22 @@ function reviewUrl(token: string) {
 }
 
 async function copyReviewLink(token: string, id: string) {
-  await navigator.clipboard.writeText(reviewUrl(token))
+  const url = reviewUrl(token)
+  try {
+    await navigator.clipboard.writeText(url)
+  } catch {
+    // Fallback for browsers/contexts where clipboard API is restricted
+    const el = document.createElement('textarea')
+    el.value = url
+    el.style.position = 'fixed'
+    el.style.opacity = '0'
+    document.body.appendChild(el)
+    el.select()
+    document.execCommand('copy')
+    document.body.removeChild(el)
+  }
   copiedShareId.value = id
-  setTimeout(() => { copiedShareId.value = null }, 2000)
+  setTimeout(() => { copiedShareId.value = null }, 2500)
 }
 
 // ── Audio ─────────────────────────────────────────────────
@@ -1173,28 +1186,34 @@ const tabs = [
                     </span>
                   </div>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
-                  <button
-                    @click="copyReviewLink(s.token, s.id)"
-                    class="text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-colors"
-                    :class="copiedShareId === s.id
-                      ? 'text-emerald-600 border-emerald-200 dark:border-emerald-800'
-                      : 'text-amber-600 dark:text-amber-500 border-amber-200 dark:border-amber-800 hover:border-amber-400'"
-                  >
-                    {{ copiedShareId === s.id ? '✓ Copiado' : 'Copiar enlace' }}
-                  </button>
-                  <button
-                    @click="deleteShare(s.id)"
-                    class="text-xs text-red-300 hover:text-red-500 transition-colors"
-                  >Eliminar</button>
-                </div>
+                <button
+                  @click="deleteShare(s.id)"
+                  class="text-xs text-red-300 hover:text-red-500 transition-colors shrink-0"
+                >Eliminar</button>
+              </div>
+
+              <!-- URL visible + copy -->
+              <div class="mt-3 flex items-center gap-2">
+                <input
+                  :value="reviewUrl(s.token)"
+                  readonly
+                  class="flex-1 text-xs text-stone-400 dark:text-stone-500 bg-stone-50 dark:bg-stone-900 border border-stone-100 dark:border-stone-700 rounded px-2 py-1.5 focus:outline-none select-all"
+                  @click="($event.target as HTMLInputElement).select()"
+                />
+                <button
+                  @click="copyReviewLink(s.token, s.id)"
+                  class="text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-colors shrink-0"
+                  :class="copiedShareId === s.id
+                    ? 'text-emerald-600 border-emerald-200 dark:border-emerald-800'
+                    : 'text-amber-600 dark:text-amber-500 border-amber-200 dark:border-amber-800 hover:border-amber-400'"
+                >{{ copiedShareId === s.id ? '✓ Copiado' : 'Copiar' }}</button>
               </div>
 
               <!-- Expand comments -->
               <button
                 v-if="s.commentCount > 0"
                 @click="toggleShareComments(s.id)"
-                class="mt-3 text-xs text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 transition-colors"
+                class="mt-2 text-xs text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 transition-colors"
               >
                 {{ expandedShareId === s.id ? '▲ Ocultar' : '▼ Ver comentarios' }}
               </button>
