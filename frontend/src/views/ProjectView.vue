@@ -4,8 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { projectsApi, notesApi, charactersApi, referencesApi, chaptersApi, audioApi, sharesApi } from '../services/api'
 import type { CharacterPayload, ReferencePayload } from '../services/api'
 import { useDarkMode } from '../composables/useDarkMode'
+import { useEditorPrefs, FONTS, SIZES, BG_COLORS, LINE_HEIGHTS } from '../composables/useEditorPrefs'
 
 const { dark, toggle: toggleDark } = useDarkMode()
+const { prefs: editorPrefs, isDarkBg } = useEditorPrefs()
+const showEditorPrefs = ref(false)
 
 // ── Share / Export ─────────────────────────────────────
 const showShareMenu = ref(false)
@@ -757,13 +760,14 @@ const tabs = [
         </div>
 
         <!-- Editor -->
-        <div class="flex-1 flex flex-col overflow-hidden">
+        <div class="flex-1 flex flex-col overflow-hidden transition-colors" :style="{ background: editorPrefs.bg }">
           <div v-if="activeChapter" class="flex-1 flex flex-col p-6 gap-3 overflow-hidden">
             <div class="flex items-center gap-4">
               <input
                 v-model="chapterTitle"
                 @input="onContentChange"
-                class="flex-1 text-xl font-semibold text-stone-800 dark:text-stone-100 bg-transparent border-b border-transparent focus:border-amber-400 dark:focus:border-amber-600 focus:outline-none pb-1 transition-colors"
+                class="flex-1 text-xl font-semibold bg-transparent border-b border-transparent focus:border-amber-400 focus:outline-none pb-1 transition-colors"
+                :style="{ color: isDarkBg() ? '#e7e5e4' : '', fontFamily: editorPrefs.font }"
                 placeholder="Título del capítulo"
               />
               <div class="flex items-center gap-3 shrink-0">
@@ -775,6 +779,14 @@ const tabs = [
                   class="text-xs text-red-500 hover:text-red-700 font-medium underline"
                 >Error al guardar · Reintentar</button>
                 <span class="text-xs text-stone-300 dark:text-stone-600">{{ wordCount.toLocaleString() }} palabras</span>
+                <button
+                  @click="showEditorPrefs = !showEditorPrefs"
+                  class="text-xs font-medium transition-colors border px-2.5 py-1 rounded-lg"
+                  :class="showEditorPrefs
+                    ? 'bg-amber-700 text-white border-amber-700'
+                    : 'text-stone-400 dark:text-stone-600 border-stone-200 dark:border-stone-700 hover:text-stone-600 dark:hover:text-stone-400'"
+                  title="Personalizar editor"
+                >Aa</button>
                 <button
                   @click="toggleSpellcheck"
                   class="text-xs font-medium transition-colors border px-2.5 py-1 rounded-lg"
@@ -788,6 +800,55 @@ const tabs = [
                   class="text-xs text-amber-600 dark:text-amber-500 hover:text-amber-800 dark:hover:text-amber-400 font-medium transition-colors border border-amber-200 dark:border-amber-800 hover:border-amber-400 dark:hover:border-amber-600 px-2.5 py-1 rounded-lg"
                   title="Sugerencias para empezar"
                 >✨ Inspiración</button>
+              </div>
+            </div>
+
+            <!-- Editor prefs panel -->
+            <div v-if="showEditorPrefs" class="bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl p-4 shrink-0 space-y-3">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-xs font-medium text-stone-400 w-16 shrink-0">Fuente</span>
+                <button
+                  v-for="f in FONTS" :key="f.value"
+                  @click="editorPrefs.font = f.value"
+                  class="text-xs px-2.5 py-1 rounded-lg border transition-colors"
+                  :class="editorPrefs.font === f.value
+                    ? 'bg-amber-700 text-white border-amber-700'
+                    : 'bg-white dark:bg-stone-700 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-600 hover:border-amber-400'"
+                  :style="{ fontFamily: f.value }"
+                >{{ f.label }}</button>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-xs font-medium text-stone-400 w-16 shrink-0">Tamaño</span>
+                <button
+                  v-for="s in SIZES" :key="s.value"
+                  @click="editorPrefs.size = s.value"
+                  class="text-xs px-2.5 py-1 rounded-lg border transition-colors"
+                  :class="editorPrefs.size === s.value
+                    ? 'bg-amber-700 text-white border-amber-700'
+                    : 'bg-white dark:bg-stone-700 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-600 hover:border-amber-400'"
+                >{{ s.label }}</button>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-xs font-medium text-stone-400 w-16 shrink-0">Fondo</span>
+                <button
+                  v-for="c in BG_COLORS" :key="c.value"
+                  @click="editorPrefs.bg = c.value"
+                  class="w-7 h-7 rounded-full border-2 transition-all hover:scale-110"
+                  :class="editorPrefs.bg === c.value ? 'border-amber-500 scale-110' : 'border-stone-300 dark:border-stone-600'"
+                  :style="{ background: c.value }"
+                  :title="c.label"
+                />
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-xs font-medium text-stone-400 w-16 shrink-0">Espaciado</span>
+                <button
+                  v-for="l in LINE_HEIGHTS" :key="l.value"
+                  @click="editorPrefs.lineHeight = l.value"
+                  class="text-xs px-2.5 py-1 rounded-lg border transition-colors"
+                  :class="editorPrefs.lineHeight === l.value
+                    ? 'bg-amber-700 text-white border-amber-700'
+                    : 'bg-white dark:bg-stone-700 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-600 hover:border-amber-400'"
+                >{{ l.label }}</button>
               </div>
             </div>
 
@@ -817,8 +878,13 @@ const tabs = [
               @input="onContentChange"
               :spellcheck="spellcheckOn"
               lang="es"
-              class="flex-1 resize-none focus:outline-none text-stone-700 dark:text-stone-300 leading-relaxed text-base bg-transparent"
-              style="font-family: Georgia, serif; font-size: 1.05rem; line-height: 1.85"
+              class="flex-1 resize-none focus:outline-none leading-relaxed bg-transparent transition-colors"
+              :style="{
+                fontFamily: editorPrefs.font,
+                fontSize: editorPrefs.size + 'px',
+                lineHeight: editorPrefs.lineHeight,
+                color: isDarkBg() ? '#e7e5e4' : '',
+              }"
               placeholder="Empieza a escribir aquí..."
             />
           </div>
