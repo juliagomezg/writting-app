@@ -347,9 +347,20 @@ async function refreshStats() {
   stats.value = await projectsApi.stats(projectId.value)
 }
 
+// ── Onboarding ────────────────────────────────────────
+const onboardingDone = ref(false)
+
+function dismissOnboarding() {
+  onboardingDone.value = true
+  localStorage.setItem(`onboarded-${projectId.value}`, 'true')
+}
+
 // ── Writing ──────────────────────────────────────────────
 async function loadChapters() {
   chapters.value = await chaptersApi.list(projectId.value)
+  if (!onboardingDone.value) {
+    onboardingDone.value = localStorage.getItem(`onboarded-${projectId.value}`) === 'true'
+  }
 }
 
 async function selectChapter(ch: any) {
@@ -399,6 +410,7 @@ async function createChapter() {
   chapters.value.push(ch)
   newChapterTitle.value = ''
   showNewChapter.value = false
+  dismissOnboarding()
   await selectChapter(ch)
   await refreshStats()
 }
@@ -1135,6 +1147,60 @@ const tabs = [
               placeholder="Empieza a escribir aquí..."
             />
           </div>
+          <!-- Onboarding: no chapters yet -->
+          <div v-else-if="chapters.length === 0 && !onboardingDone" class="flex-1 overflow-y-auto flex items-center justify-center p-6">
+            <div class="max-w-sm w-full">
+              <div class="text-center mb-6">
+                <div class="text-5xl mb-3">✍️</div>
+                <h2 class="text-xl font-semibold text-amber-900 dark:text-amber-400">¡Tu historia empieza aquí!</h2>
+                <p class="text-sm text-stone-400 dark:text-stone-500 mt-2">Elige cómo quieres comenzar tu proyecto.</p>
+              </div>
+
+              <div class="space-y-3">
+                <!-- Option 1: blank chapter -->
+                <button
+                  @click="showNewChapter = true"
+                  class="w-full flex items-start gap-4 bg-white dark:bg-stone-800 border-2 border-amber-200 dark:border-amber-800/50 hover:border-amber-500 dark:hover:border-amber-600 rounded-xl p-4 text-left transition-colors group"
+                >
+                  <div class="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center text-lg shrink-0">📄</div>
+                  <div>
+                    <div class="font-medium text-stone-800 dark:text-stone-100 text-sm group-hover:text-amber-800 dark:group-hover:text-amber-400 transition-colors">Empezar desde cero</div>
+                    <div class="text-xs text-stone-400 dark:text-stone-500 mt-0.5">Crea un capítulo en blanco y escribe lo que quieras.</div>
+                  </div>
+                </button>
+
+                <!-- Option 2: structure template -->
+                <button
+                  @click="showStructureModal = true"
+                  class="w-full flex items-start gap-4 bg-white dark:bg-stone-800 border-2 border-stone-100 dark:border-stone-700 hover:border-amber-400 dark:hover:border-amber-700 rounded-xl p-4 text-left transition-colors group"
+                >
+                  <div class="w-9 h-9 rounded-lg bg-stone-100 dark:bg-stone-700 flex items-center justify-center text-lg shrink-0">📋</div>
+                  <div>
+                    <div class="font-medium text-stone-800 dark:text-stone-100 text-sm group-hover:text-amber-800 dark:group-hover:text-amber-400 transition-colors">Usar una estructura</div>
+                    <div class="text-xs text-stone-400 dark:text-stone-500 mt-0.5">3 Actos, Viaje del héroe, Cuento corto — los capítulos se crean solos.</div>
+                  </div>
+                </button>
+              </div>
+
+              <!-- What else is in the app -->
+              <div class="mt-6 bg-stone-50 dark:bg-stone-800/50 rounded-xl p-4">
+                <p class="text-xs font-medium text-stone-400 dark:text-stone-500 uppercase tracking-wider mb-2">También tienes disponible</p>
+                <div class="flex flex-wrap gap-2">
+                  <span class="text-xs text-stone-500 dark:text-stone-400 bg-white dark:bg-stone-700 border border-stone-100 dark:border-stone-600 px-2.5 py-1 rounded-full">📝 Notas de ideas</span>
+                  <span class="text-xs text-stone-500 dark:text-stone-400 bg-white dark:bg-stone-700 border border-stone-100 dark:border-stone-600 px-2.5 py-1 rounded-full">👤 Fichas de personajes</span>
+                  <span class="text-xs text-stone-500 dark:text-stone-400 bg-white dark:bg-stone-700 border border-stone-100 dark:border-stone-600 px-2.5 py-1 rounded-full">🔗 Referencias</span>
+                  <span class="text-xs text-stone-500 dark:text-stone-400 bg-white dark:bg-stone-700 border border-stone-100 dark:border-stone-600 px-2.5 py-1 rounded-full">🎙️ Notas de voz</span>
+                </div>
+              </div>
+
+              <button
+                @click="dismissOnboarding"
+                class="mt-4 w-full text-xs text-stone-300 dark:text-stone-600 hover:text-stone-500 dark:hover:text-stone-400 transition-colors text-center"
+              >Ya sé cómo funciona →</button>
+            </div>
+          </div>
+
+          <!-- Regular empty state: chapters exist but none selected -->
           <div v-else class="flex-1 flex items-center justify-center text-stone-400 dark:text-stone-600">
             <div class="text-center">
               <div class="text-4xl mb-3">📄</div>
