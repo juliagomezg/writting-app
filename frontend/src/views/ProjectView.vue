@@ -94,6 +94,7 @@ const newChapterTitle = ref('')
 const showNewChapter = ref(false)
 const showSaveVersion = ref(false)
 const versionLabel = ref('')
+const mobileShowChapters = ref(false)
 const savingVersion = ref(false)
 const savedVersionFeedback = ref(false)
 const showStarters = ref(false)
@@ -360,6 +361,7 @@ async function selectChapter(ch: any) {
   activeChapter.value = full
   chapterContent.value = full.content
   chapterTitle.value = full.title
+  mobileShowChapters.value = false
 }
 
 function onContentChange() {
@@ -378,8 +380,10 @@ async function flushSave() {
     })
     const idx = chapters.value.findIndex(c => c.id === activeChapter.value.id)
     if (idx !== -1) {
+      const prevTotal = chapters.value.reduce((s, c) => s + (c.wordCount ?? 0), 0)
       chapters.value[idx].title = chapterTitle.value
       chapters.value[idx].wordCount = chapterContent.value.split(/\s+/).filter(Boolean).length
+      checkMilestone(prevTotal, totalProjectWords.value)
     }
     saveStatus.value = 'saved'
     savedFeedbackTimeout = setTimeout(() => { saveStatus.value = 'idle' }, 2500)
@@ -425,6 +429,47 @@ async function moveChapter(id: string, direction: 'up' | 'down') {
 const wordCount = computed(() =>
   chapterContent.value.split(/\s+/).filter(Boolean).length
 )
+
+const readingTime = computed(() => {
+  const mins = Math.ceil(wordCount.value / 200)
+  return wordCount.value === 0 ? '' : mins < 1 ? '<1 min de lectura' : `~${mins} min de lectura`
+})
+
+const totalProjectWords = computed(() =>
+  chapters.value.reduce((sum, c) => sum + (c.wordCount ?? 0), 0)
+)
+
+// ── Milestones ─────────────────────────────────────────
+const MILESTONES = [100, 500, 1000, 5000, 10000, 25000, 50000]
+const celebration = ref<{ words: number; message: string } | null>(null)
+
+function milestoneMessage(words: number): string {
+  const msgs: Record<number, string> = {
+    100: 'Las primeras 100 palabras son las más difíciles.',
+    500: '¡Media página llena! Vas bien.',
+    1000: 'Tu historia ya existe en papel.',
+    5000: 'Eso es un capítulo real. Sigue así.',
+    10000: 'Estás escribiendo un libro de verdad.',
+    25000: 'La mitad de una novela corta. Impresionante.',
+    50000: '¡Una novela completa! Eres escritor/a.',
+  }
+  return msgs[words] ?? `¡${words.toLocaleString()} palabras!`
+}
+
+function checkMilestone(prevTotal: number, newTotal: number) {
+  const key = `celebrated-${projectId.value}`
+  let celebrated: number[] = []
+  try { celebrated = JSON.parse(localStorage.getItem(key) ?? '[]') } catch { /**/ }
+  for (const m of MILESTONES) {
+    if (prevTotal < m && newTotal >= m && !celebrated.includes(m)) {
+      celebrated.push(m)
+      localStorage.setItem(key, JSON.stringify(celebrated))
+      celebration.value = { words: m, message: milestoneMessage(m) }
+      setTimeout(() => { celebration.value = null }, 4500)
+      return
+    }
+  }
+}
 
 // ── Notes ────────────────────────────────────────────────
 async function loadNotes() {
@@ -780,12 +825,12 @@ const tabs = [
     </header>
 
     <!-- Tabs -->
-    <nav v-show="!focusMode" class="bg-white dark:bg-stone-900 border-b border-amber-100 dark:border-stone-700 px-6 flex gap-1 shrink-0">
+    <nav v-show="!focusMode" class="bg-white dark:bg-stone-900 border-b border-amber-100 dark:border-stone-700 px-6 flex gap-1 shrink-0 overflow-x-auto scrollbar-none">
       <button
         v-for="t in tabs"
         :key="t.key"
         @click="tab = t.key"
-        class="px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap"
+        class="px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0"
         :class="tab === t.key
           ? 'border-amber-600 text-amber-700 dark:text-amber-400'
           : 'border-transparent text-stone-400 hover:text-stone-600 dark:text-stone-500 dark:hover:text-stone-300'"
@@ -798,9 +843,27 @@ const tabs = [
     <div class="flex-1 overflow-hidden">
 
       <!-- ── Writing tab ─────────────────────────────── -->
-      <div v-if="tab === 'writing'" class="h-full flex">
+      <div v-if="tab === 'writing'" class="h-full flex flex-col sm:flex-row">
+        <!-- Mobile chapter toggle bar -->
+        <div v-show="!focusMode" class="sm:hidden flex items-center justify-between bg-stone-800 border-b border-stone-700 px-4 py-2 shrink-0">
+          <button
+            @click="mobileShowChapters = !mobileShowChapters"
+            class="flex items-center gap-2 text-stone-300 text-sm font-medium"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+            </svg>
+            Capítulos
+          </button>
+          <span class="text-stone-400 text-xs truncate max-w-[60vw]">{{ activeChapter?.title || 'Sin capítulo seleccionado' }}</span>
+        </div>
+
         <!-- Chapter sidebar -->
-        <div v-show="!focusMode" class="w-60 bg-stone-800 dark:bg-stone-900 flex flex-col shrink-0 border-r border-stone-700">
+        <div
+          v-show="!focusMode"
+          class="bg-stone-800 dark:bg-stone-900 flex flex-col shrink-0 border-r border-stone-700"
+          :class="mobileShowChapters ? 'flex w-full sm:w-60' : 'hidden sm:flex sm:w-60'"
+        >
           <div class="p-4 border-b border-stone-700 flex items-center justify-between">
             <span class="text-stone-300 text-xs font-semibold uppercase tracking-wider">Capítulos</span>
             <div class="flex items-center gap-2">
@@ -919,7 +982,8 @@ const tabs = [
                   @click="flushSave"
                   class="text-xs text-red-500 hover:text-red-700 font-medium underline"
                 >Error al guardar · Reintentar</button>
-                <span class="text-xs text-stone-300 dark:text-stone-600">{{ wordCount.toLocaleString() }} palabras</span>
+                <span class="text-xs text-stone-300 dark:text-stone-600 hidden sm:inline">{{ wordCount.toLocaleString() }} pal.</span>
+                <span v-if="readingTime" class="text-xs text-stone-300 dark:text-stone-600 hidden sm:inline">{{ readingTime }}</span>
                 <button
                   @click="showEditorPrefs = !showEditorPrefs"
                   class="text-xs font-medium transition-colors border px-2.5 py-1 rounded-lg"
@@ -1677,5 +1741,26 @@ const tabs = [
         </div>
       </div>
     </div>
+  </Teleport>
+
+  <!-- ── Milestone celebration toast ───────────────────── -->
+  <Teleport to="body">
+    <Transition
+      enter-active-class="transition-all duration-500 ease-out"
+      enter-from-class="opacity-0 translate-y-4"
+      enter-to-class="opacity-100 translate-y-0"
+      leave-active-class="transition-all duration-500 ease-in"
+      leave-from-class="opacity-100 translate-y-0"
+      leave-to-class="opacity-0 translate-y-4"
+    >
+      <div
+        v-if="celebration"
+        class="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 bg-amber-700 text-white px-7 py-4 rounded-2xl shadow-2xl text-center pointer-events-none"
+      >
+        <div class="text-2xl mb-1">🎉</div>
+        <div class="font-bold text-base">{{ celebration.words.toLocaleString() }} palabras</div>
+        <div class="text-sm opacity-80 mt-0.5">{{ celebration.message }}</div>
+      </div>
+    </Transition>
   </Teleport>
 </template>
