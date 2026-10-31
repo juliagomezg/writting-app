@@ -75,6 +75,12 @@ const newChapterTitle = ref('')
 const showNewChapter = ref(false)
 const showStarters = ref(false)
 const currentStarters = ref<string[]>([])
+const spellcheckOn = ref(localStorage.getItem('spellcheck') !== 'false')
+
+function toggleSpellcheck() {
+  spellcheckOn.value = !spellcheckOn.value
+  localStorage.setItem('spellcheck', String(spellcheckOn.value))
+}
 
 const allStarters = [
   'La primera vez que lo vio, supo que nada volvería a ser igual.',
@@ -694,6 +700,14 @@ const tabs = [
                 >Error al guardar · Reintentar</button>
                 <span class="text-xs text-stone-300 dark:text-stone-600">{{ wordCount.toLocaleString() }} palabras</span>
                 <button
+                  @click="toggleSpellcheck"
+                  class="text-xs font-medium transition-colors border px-2.5 py-1 rounded-lg"
+                  :class="spellcheckOn
+                    ? 'text-emerald-600 dark:text-emerald-500 border-emerald-200 dark:border-emerald-800'
+                    : 'text-stone-400 dark:text-stone-600 border-stone-200 dark:border-stone-700 hover:text-stone-600 dark:hover:text-stone-400'"
+                  :title="spellcheckOn ? 'Desactivar corrector' : 'Activar corrector ortográfico'"
+                >ABC</button>
+                <button
                   @click="showStarters ? showStarters = false : openStarters()"
                   class="text-xs text-amber-600 dark:text-amber-500 hover:text-amber-800 dark:hover:text-amber-400 font-medium transition-colors border border-amber-200 dark:border-amber-800 hover:border-amber-400 dark:hover:border-amber-600 px-2.5 py-1 rounded-lg"
                   title="Sugerencias para empezar"
@@ -725,6 +739,8 @@ const tabs = [
             <textarea
               v-model="chapterContent"
               @input="onContentChange"
+              :spellcheck="spellcheckOn"
+              lang="es"
               class="flex-1 resize-none focus:outline-none text-stone-700 dark:text-stone-300 leading-relaxed text-base bg-transparent"
               style="font-family: Georgia, serif; font-size: 1.05rem; line-height: 1.85"
               placeholder="Empieza a escribir aquí..."
