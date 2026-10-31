@@ -19,7 +19,7 @@ public class ChaptersController : ControllerBase
             .OrderBy(c => c.Order)
             .Select(c => new
             {
-                c.Id, c.ProjectId, c.Title, c.Order, c.WordCount, c.CreatedAt, c.UpdatedAt
+                c.Id, c.ProjectId, c.Title, c.Order, c.WordCount, c.Synopsis, c.CreatedAt, c.UpdatedAt
             })
             .ToListAsync(ct);
         return Ok(chapters);
@@ -48,6 +48,7 @@ public class ChaptersController : ControllerBase
             ProjectId = projectId,
             Title = string.IsNullOrWhiteSpace(req.Title) ? "Nuevo capítulo" : req.Title.Trim(),
             Content = req.Content?.Trim() ?? "",
+            Synopsis = req.Synopsis?.Trim(),
             Order = maxOrder + 1,
             WordCount = CountWords(req.Content ?? "")
         };
@@ -72,6 +73,7 @@ public class ChaptersController : ControllerBase
             chapter.Content = req.Content.Trim();
             chapter.WordCount = CountWords(req.Content);
         }
+        if (req.Synopsis is not null) chapter.Synopsis = req.Synopsis.Trim();
         chapter.UpdatedAt = DateTime.UtcNow;
 
         var project = await _db.Projects.FindAsync([chapter.ProjectId], ct);
@@ -115,5 +117,5 @@ public class ChaptersController : ControllerBase
             : text.Split([' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries).Length;
 }
 
-public record ChapterRequest(string? Title, string? Content);
+public record ChapterRequest(string? Title, string? Content, string? Synopsis);
 public record ReorderRequest(List<Guid> Ids);

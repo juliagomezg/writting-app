@@ -8,7 +8,7 @@ import { useWritingStreak } from '../composables/useWritingStreak'
 const router = useRouter()
 const store = useProjectsStore()
 const { dark, toggle: toggleDark } = useDarkMode()
-const { streak, wroteToday } = useWritingStreak()
+const { streak, wroteToday, wordsThisWeek } = useWritingStreak()
 
 const lastProject = computed(() =>
   store.projects.length > 0 ? store.projects[0] : null
@@ -131,10 +131,11 @@ const genres = ['Novela', 'Cuento', 'Poesía', 'Crónica', 'Ensayo', 'Guión', '
               <template v-else-if="streak === 1">Escribiste ayer — escribe hoy para empezar una racha.</template>
               <template v-else>{{ streak }} días seguidos escribiendo</template>
             </div>
-            <div class="text-xs text-amber-700/70 dark:text-amber-500/70 mt-0.5">
+            <div class="text-xs text-amber-700/70 dark:text-amber-500/70 mt-0.5 flex items-center gap-3">
               <template v-if="streak >= 7">¡Eso es una semana completa! Eres escritor/a de verdad.</template>
               <template v-else-if="streak >= 3">Cada día que escribes construyes el hábito.</template>
               <template v-else>Escribe hoy para mantener la racha.</template>
+              <span v-if="wordsThisWeek > 0" class="ml-auto shrink-0 font-medium text-amber-700 dark:text-amber-500">{{ wordsThisWeek.toLocaleString() }} pal. esta semana</span>
             </div>
           </div>
           <button

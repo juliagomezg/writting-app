@@ -53,11 +53,16 @@ export const chaptersApi = {
   get: (id: string) => http.get(`/chapters/${id}`).then(r => r.data),
   create: (projectId: string, data: { title?: string; content?: string }) =>
     http.post(`/projects/${projectId}/chapters`, data).then(r => r.data),
-  update: (id: string, data: { title?: string; content?: string }) =>
+  update: (id: string, data: { title?: string; content?: string; synopsis?: string }) =>
     http.put(`/chapters/${id}`, data).then(r => r.data),
   delete: (id: string) => http.delete(`/chapters/${id}`),
   reorder: (projectId: string, ids: string[]) =>
     http.post(`/projects/${projectId}/chapters/reorder`, { ids }),
+}
+
+export const searchApi = {
+  search: (projectId: string, q: string) =>
+    http.get(`/projects/${projectId}/search`, { params: { q } }).then(r => r.data),
 }
 
 export const audioApi = {

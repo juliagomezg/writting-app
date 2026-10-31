@@ -8,6 +8,7 @@ public class Chapter
     public string Content { get; set; } = "";
     public int Order { get; set; }
     public int WordCount { get; set; }
+    public string? Synopsis { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

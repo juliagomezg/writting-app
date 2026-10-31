@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { projectsApi, notesApi, charactersApi, referencesApi, chaptersApi, audioApi, sharesApi, snapshotsApi } from '../services/api'
+import { projectsApi, notesApi, charactersApi, referencesApi, chaptersApi, audioApi, sharesApi, snapshotsApi, searchApi } from '../services/api'
 import type { CharacterPayload, ReferencePayload } from '../services/api'
 import { useDarkMode } from '../composables/useDarkMode'
 import { useEditorPrefs, FONTS, SIZES, BG_COLORS, LINE_HEIGHTS } from '../composables/useEditorPrefs'
@@ -10,6 +10,48 @@ import { useWritingStreak } from '../composables/useWritingStreak'
 const { dark, toggle: toggleDark } = useDarkMode()
 const { prefs: editorPrefs, isDarkBg } = useEditorPrefs()
 const { streak, recordToday } = useWritingStreak()
+
+// ── Search ─────────────────────────────────────────────
+const showSearch = ref(false)
+const searchQuery = ref('')
+const searchResults = ref<any>(null)
+const searchLoading = ref(false)
+let searchDebounce: ReturnType<typeof setTimeout> | null = null
+
+function onSearchInput() {
+  if (searchDebounce) clearTimeout(searchDebounce)
+  if (!searchQuery.value.trim() || searchQuery.value.trim().length < 2) {
+    searchResults.value = null
+    return
+  }
+  searchDebounce = setTimeout(async () => {
+    searchLoading.value = true
+    try {
+      searchResults.value = await searchApi.search(projectId.value, searchQuery.value.trim())
+    } finally {
+      searchLoading.value = false
+    }
+  }, 350)
+}
+
+function openSearch() {
+  showSearch.value = true
+  searchQuery.value = ''
+  searchResults.value = null
+}
+
+function closeSearch() {
+  showSearch.value = false
+  searchQuery.value = ''
+  searchResults.value = null
+}
+
+function goToChapterFromSearch(id: string) {
+  closeSearch()
+  tab.value = 'writing'
+  const ch = chapters.value.find(c => c.id === id)
+  if (ch) selectChapter(ch)
+}
 
 // ── Focus mode ─────────────────────────────────────────
 const focusMode = ref(false)
@@ -86,6 +128,7 @@ const chapters = ref<any[]>([])
 const activeChapter = ref<any>(null)
 const chapterContent = ref('')
 const chapterTitle = ref('')
+const chapterSynopsis = ref('')
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 const saveStatus = ref<SaveStatus>('idle')
 const autoSaveTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
@@ -372,6 +415,7 @@ async function selectChapter(ch: any) {
   activeChapter.value = full
   chapterContent.value = full.content
   chapterTitle.value = full.title
+  chapterSynopsis.value = full.synopsis ?? ''
   mobileShowChapters.value = false
 }
 
@@ -388,6 +432,7 @@ async function flushSave() {
     await chaptersApi.update(activeChapter.value.id, {
       title: chapterTitle.value,
       content: chapterContent.value,
+      synopsis: chapterSynopsis.value,
     })
     const idx = chapters.value.findIndex(c => c.id === activeChapter.value.id)
     if (idx !== -1) {
@@ -398,7 +443,7 @@ async function flushSave() {
     }
     saveStatus.value = 'saved'
     savedFeedbackTimeout = setTimeout(() => { saveStatus.value = 'idle' }, 2500)
-    recordToday()
+    recordToday(totalProjectWords.value)
   } catch {
     saveStatus.value = 'error'
   }
@@ -818,8 +863,25 @@ const tabs = [
             </svg>
             Enviar para revisión...
           </button>
+          <div class="px-4 py-2.5 border-t border-stone-100 dark:border-stone-700 flex items-start gap-2">
+            <svg class="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+              <path fill-rule="evenodd" d="M2.166 4.999A11.954 11.954 0 0010 1.944 11.954 11.954 0 0017.834 5c.11.65.166 1.32.166 2.001 0 5.225-3.34 9.67-8 11.317C5.34 16.67 2 12.225 2 7c0-.682.057-1.35.166-2.001zm11.541 3.708a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+            </svg>
+            <span class="text-xs text-stone-400 dark:text-stone-500 leading-snug">Tu escritura se guarda automáticamente. Descarga .txt para tener una copia.</span>
+          </div>
         </div>
       </div>
+
+      <!-- Search button -->
+      <button
+        @click="openSearch"
+        class="w-8 h-8 flex items-center justify-center rounded-lg text-stone-400 hover:text-stone-600 dark:text-stone-500 dark:hover:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors shrink-0"
+        title="Buscar en el proyecto"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+        </svg>
+      </button>
 
       <!-- Dark mode toggle -->
       <button
@@ -934,6 +996,7 @@ const tabs = [
               :class="activeChapter?.id === ch.id ? 'bg-amber-900/30 border-l-2 border-l-amber-500' : 'hover:bg-stone-700/50'"
             >
               <div class="text-stone-200 text-sm font-medium truncate">{{ ch.title }}</div>
+              <div v-if="ch.synopsis" class="text-stone-500 text-xs mt-0.5 line-clamp-2 leading-snug">{{ ch.synopsis }}</div>
               <div class="flex items-center justify-between mt-1">
                 <span class="text-stone-500 text-xs">{{ ch.wordCount.toLocaleString() }} pal.</span>
                 <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
@@ -1044,6 +1107,16 @@ const tabs = [
                 class="text-xs text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 transition-colors border border-stone-200 dark:border-stone-700 px-2.5 py-1 rounded-lg"
               >Esc — Salir del enfoque</button>
             </div>
+
+            <!-- Synopsis field -->
+            <textarea
+              v-model="chapterSynopsis"
+              @input="onContentChange"
+              rows="1"
+              class="resize-none bg-transparent focus:outline-none text-xs leading-relaxed shrink-0 border-b border-transparent focus:border-stone-200 dark:focus:border-stone-700 transition-colors"
+              :style="{ color: isDarkBg() ? '#a8a29e' : '#a8a29e', fontFamily: editorPrefs.font }"
+              placeholder="Sinopsis del capítulo (opcional)..."
+            />
 
             <!-- Editor prefs panel -->
             <div v-if="showEditorPrefs" class="bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl p-4 shrink-0 space-y-3">
@@ -1803,6 +1876,100 @@ const tabs = [
           <div class="flex gap-3">
             <button @click="saveRef" :disabled="!refForm.title?.trim()" class="flex-1 bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white font-medium py-2.5 rounded-lg transition-colors text-sm">Guardar</button>
             <button @click="showRefModal = false" class="flex-1 bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 dark:hover:bg-stone-600 text-stone-600 dark:text-stone-300 font-medium py-2.5 rounded-lg transition-colors text-sm">Cancelar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+
+  <!-- ── Search modal ──────────────────────────────────── -->
+  <Teleport to="body">
+    <div
+      v-if="showSearch"
+      class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-start justify-center z-50 pt-20 px-4"
+      @click.self="closeSearch"
+    >
+      <div class="bg-white dark:bg-stone-800 rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden">
+        <!-- Search input -->
+        <div class="flex items-center gap-3 px-5 py-4 border-b border-stone-100 dark:border-stone-700">
+          <svg class="w-5 h-5 text-stone-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+          </svg>
+          <input
+            v-model="searchQuery"
+            @input="onSearchInput"
+            class="flex-1 bg-transparent text-stone-800 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none text-base"
+            placeholder="Buscar capítulos, notas, personajes..."
+            autofocus
+            @keydown.escape="closeSearch"
+          />
+          <button @click="closeSearch" class="text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 text-sm transition-colors">Esc</button>
+        </div>
+
+        <!-- Results -->
+        <div class="max-h-96 overflow-y-auto">
+          <div v-if="searchLoading" class="text-center py-8 text-stone-400 text-sm">Buscando...</div>
+
+          <div v-else-if="searchQuery.trim().length >= 2 && searchResults">
+            <template v-if="!searchResults.chapters.length && !searchResults.notes.length && !searchResults.characters.length && !searchResults.references.length">
+              <div class="text-center py-8 text-stone-400 text-sm">Sin resultados para "{{ searchQuery }}"</div>
+            </template>
+
+            <!-- Chapters -->
+            <div v-if="searchResults.chapters.length">
+              <div class="px-5 py-2 text-xs font-semibold text-stone-400 uppercase tracking-wider bg-stone-50 dark:bg-stone-900/50">Capítulos</div>
+              <button
+                v-for="r in searchResults.chapters" :key="r.id"
+                @click="goToChapterFromSearch(r.id)"
+                class="w-full text-left px-5 py-3 hover:bg-amber-50 dark:hover:bg-stone-700 transition-colors border-b border-stone-50 dark:border-stone-700/50"
+              >
+                <div class="font-medium text-stone-700 dark:text-stone-200 text-sm">{{ r.title }}</div>
+                <div v-if="r.excerpt" class="text-xs text-stone-400 dark:text-stone-500 mt-0.5 line-clamp-2">{{ r.excerpt }}</div>
+              </button>
+            </div>
+
+            <!-- Notes -->
+            <div v-if="searchResults.notes.length">
+              <div class="px-5 py-2 text-xs font-semibold text-stone-400 uppercase tracking-wider bg-stone-50 dark:bg-stone-900/50">Notas</div>
+              <button
+                v-for="r in searchResults.notes" :key="r.id"
+                @click="tab = 'notes'; closeSearch()"
+                class="w-full text-left px-5 py-3 hover:bg-amber-50 dark:hover:bg-stone-700 transition-colors border-b border-stone-50 dark:border-stone-700/50"
+              >
+                <div class="font-medium text-stone-700 dark:text-stone-200 text-sm">{{ r.title }}</div>
+                <div v-if="r.excerpt" class="text-xs text-stone-400 dark:text-stone-500 mt-0.5 line-clamp-2">{{ r.excerpt }}</div>
+              </button>
+            </div>
+
+            <!-- Characters -->
+            <div v-if="searchResults.characters.length">
+              <div class="px-5 py-2 text-xs font-semibold text-stone-400 uppercase tracking-wider bg-stone-50 dark:bg-stone-900/50">Personajes</div>
+              <button
+                v-for="r in searchResults.characters" :key="r.id"
+                @click="tab = 'characters'; closeSearch()"
+                class="w-full text-left px-5 py-3 hover:bg-amber-50 dark:hover:bg-stone-700 transition-colors border-b border-stone-50 dark:border-stone-700/50"
+              >
+                <div class="font-medium text-stone-700 dark:text-stone-200 text-sm">{{ r.name }}</div>
+                <div v-if="r.excerpt" class="text-xs text-stone-400 dark:text-stone-500 mt-0.5 line-clamp-2">{{ r.excerpt }}</div>
+              </button>
+            </div>
+
+            <!-- References -->
+            <div v-if="searchResults.references.length">
+              <div class="px-5 py-2 text-xs font-semibold text-stone-400 uppercase tracking-wider bg-stone-50 dark:bg-stone-900/50">Referencias</div>
+              <button
+                v-for="r in searchResults.references" :key="r.id"
+                @click="tab = 'references'; closeSearch()"
+                class="w-full text-left px-5 py-3 hover:bg-amber-50 dark:hover:bg-stone-700 transition-colors"
+              >
+                <div class="font-medium text-stone-700 dark:text-stone-200 text-sm">{{ r.title }}</div>
+                <div v-if="r.excerpt" class="text-xs text-stone-400 dark:text-stone-500 mt-0.5 line-clamp-2">{{ r.excerpt }}</div>
+              </button>
+            </div>
+          </div>
+
+          <div v-else-if="!searchQuery.trim()" class="px-5 py-6 text-xs text-stone-400 dark:text-stone-500 text-center">
+            Escribe al menos 2 caracteres para buscar en capítulos, notas, personajes y referencias.
           </div>
         </div>
       </div>
