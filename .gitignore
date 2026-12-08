@@ -24,5 +24,10 @@ Thumbs.db
 appsettings.*.Local.json
 secrets.json
 
+## Database
+*.db
+*.db-shm
+*.db-wal
+
 ## Diana
 .diana/cache/
